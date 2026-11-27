@@ -14,7 +14,11 @@ from inferbox.domain.models.hardware import (
     HardwareProfile,
     ProbeStatus,
 )
-from inferbox.domain.models.manifest import ApplicationManifest, GpuBackendRequirement
+from inferbox.domain.models.manifest import (
+    ApplicationManifest,
+    GpuBackendRequirement,
+    VerifiedConfiguration,
+)
 from inferbox.ports.hardware import HardwareInspector
 from inferbox.ports.manifests import ManifestCatalog, ManifestNotFound
 
@@ -58,6 +62,10 @@ def resolve_compatibility(
         _evaluate_backend(profile, backend, python_ok=python_ok)
         for backend in manifest.requirements.gpu.backends
     ]
+    plans = [
+        _apply_verified_configuration(profile, plan, manifest.verified_configurations)
+        for plan in plans
+    ]
     selectable = [plan for plan in plans if plan.selectable]
     # Prefer a usable GPU backend over CPU, then stronger confidence.
     selectable.sort(
@@ -94,6 +102,17 @@ def resolve_compatibility(
                 ),
             )
         )
+        if recommended.verified_configuration_id:
+            findings.append(
+                Finding(
+                    code="verified_configuration",
+                    severity=FindingSeverity.INFO,
+                    message=(
+                        "Matched verified configuration "
+                        f"'{recommended.verified_configuration_id}'"
+                    ),
+                )
+            )
 
     return CompatibilityReport(
         application_id=manifest.id,
@@ -106,6 +125,9 @@ def resolve_compatibility(
         python_versions_detected=detected_python,
         packages=dict(manifest.packages),
         sources=dict(manifest.sources),
+        matched_verified_configuration_id=(
+            recommended.verified_configuration_id if recommended else None
+        ),
     )
 
 
@@ -303,6 +325,74 @@ def _evaluate_backend(
         reason=reason,
         notes=[note for note in notes if note],
     )
+
+
+def _apply_verified_configuration(
+    profile: HardwareProfile,
+    plan: BackendPlan,
+    verified_configurations: list[VerifiedConfiguration],
+) -> BackendPlan:
+    if not plan.selectable:
+        return plan
+    for config in verified_configurations:
+        if config.backend != plan.backend:
+            continue
+        if not _verified_configuration_matches(profile, config):
+            continue
+        notes = list(plan.notes)
+        if config.notes:
+            notes.append(config.notes)
+        if config.env:
+            rendered = ", ".join(f"{key}={value}" for key, value in config.env.items())
+            notes.append(f"Required env: {rendered}")
+        notes.append(f"Verified config source: {config.source}")
+        return plan.model_copy(
+            update={
+                "confidence": Confidence.VERIFIED,
+                "reason": (
+                    f"Matches verified configuration '{config.id}' for {config.backend}"
+                ),
+                "notes": notes,
+                "verified_configuration_id": config.id,
+                "required_env": dict(config.env),
+            }
+        )
+    return plan
+
+
+def _verified_configuration_matches(
+    profile: HardwareProfile, config: VerifiedConfiguration
+) -> bool:
+    match = config.match
+    system = (profile.os.system or "").lower()
+    if match.os_systems and system not in {item.lower() for item in match.os_systems}:
+        return False
+
+    if match.distribution_ids:
+        distro = (profile.os.distribution_id or "").lower()
+        if distro not in {item.lower() for item in match.distribution_ids}:
+            return False
+
+    gpus = [
+        gpu
+        for gpu in profile.gpus
+        if gpu.status not in {ProbeStatus.MISSING, ProbeStatus.ERROR}
+    ]
+    if match.gpu_vendors and not any(gpu.vendor in match.gpu_vendors for gpu in gpus):
+        return False
+    if match.gpu_architectures:
+        architectures = {gpu.architecture for gpu in gpus if gpu.architecture}
+        if not architectures.intersection(match.gpu_architectures):
+            return False
+
+    if match.requires_runtime:
+        runtime = _find_runtime(profile.compute_runtimes, match.requires_runtime)
+        if runtime is None or runtime.status in {
+            ProbeStatus.MISSING,
+            ProbeStatus.ERROR,
+        }:
+            return False
+    return True
 
 
 def _find_runtime(runtimes: list[ComputeRuntime], name: str) -> ComputeRuntime | None:

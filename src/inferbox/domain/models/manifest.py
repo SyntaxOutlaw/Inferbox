@@ -34,6 +34,29 @@ class ApplicationRequirements(BaseModel):
     gpu: GpuRequirement
 
 
+class VerifiedMatch(BaseModel):
+    """Hardware fingerprint a verified config applies to."""
+
+    os_systems: list[str] = Field(default_factory=lambda: ["linux"])
+    distribution_ids: list[str] = Field(default_factory=list)
+    gpu_vendors: list[Literal["nvidia", "amd", "intel"]] = Field(default_factory=list)
+    gpu_architectures: list[str] = Field(default_factory=list)
+    requires_runtime: Literal["cuda", "rocm", "hip", "opencl", "level_zero"] | None = (
+        None
+    )
+
+
+class VerifiedConfiguration(BaseModel):
+    id: str
+    backend: Literal["cuda", "rocm", "cpu"]
+    match: VerifiedMatch
+    python: str | None = None
+    env: dict[str, str] = Field(default_factory=dict)
+    packages: dict[str, str] = Field(default_factory=dict)
+    notes: str | None = None
+    source: str = "local"
+
+
 class ApplicationManifest(BaseModel):
     id: str
     name: str
@@ -43,3 +66,4 @@ class ApplicationManifest(BaseModel):
     packages: dict[str, str] = Field(default_factory=dict)
     # Claim -> URL, or the literal "guesstimation" when Inferbox invented the value.
     sources: dict[str, str] = Field(default_factory=dict)
+    verified_configurations: list[VerifiedConfiguration] = Field(default_factory=list)

@@ -134,6 +134,13 @@ def render_check(report: CompatibilityReport, *, as_json: bool) -> None:
             f"Recommended: [bold]{plan.backend}[/bold] "
             f"({plan.confidence.value}) — {plan.reason}"
         )
+        if plan.verified_configuration_id:
+            console.print(f"  verified config: {plan.verified_configuration_id}")
+        if plan.required_env:
+            rendered = " ".join(
+                f"{key}={value}" for key, value in plan.required_env.items()
+            )
+            console.print(f"  required env: {rendered}")
         for note in plan.notes:
             console.print(f"  note: {note}")
     else:

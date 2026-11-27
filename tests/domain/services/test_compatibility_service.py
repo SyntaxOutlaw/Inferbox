@@ -58,8 +58,15 @@ def _whisperx_manifest():
     return catalog.get("whisperx")
 
 
-def test_whisperx_on_amd_rocm_recommends_community_rocm() -> None:
+def test_whisperx_on_amd_gfx1032_matches_verified_rocm() -> None:
     profile = _base_profile(
+        os=OsInfo(
+            status=ProbeStatus.OK,
+            system="Linux",
+            distribution="Arch Linux",
+            distribution_id="arch",
+            architecture="x86_64",
+        ),
         gpus=[
             GpuInfo(
                 status=ProbeStatus.OK,
@@ -81,8 +88,11 @@ def test_whisperx_on_amd_rocm_recommends_community_rocm() -> None:
     report = compatibility_service.resolve_compatibility(profile, _whisperx_manifest())
     assert report.recommended is not None
     assert report.recommended.backend == "rocm"
-    assert report.recommended.confidence is Confidence.COMMUNITY
-    assert report.overall_status is OverallStatus.POSSIBLE
+    assert report.recommended.confidence is Confidence.VERIFIED
+    assert report.recommended.verified_configuration_id == "arch-linux-gfx1032-rocm"
+    assert report.recommended.required_env["HSA_OVERRIDE_GFX_VERSION"] == "10.3.0"
+    assert report.overall_status is OverallStatus.READY
+    assert report.matched_verified_configuration_id == "arch-linux-gfx1032-rocm"
 
 
 def test_whisperx_on_nvidia_cuda_is_ready() -> None:

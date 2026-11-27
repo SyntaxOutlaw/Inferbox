@@ -39,6 +39,8 @@ class BackendPlan(BaseModel):
     selectable: bool
     reason: str
     notes: list[str] = Field(default_factory=list)
+    verified_configuration_id: str | None = None
+    required_env: dict[str, str] = Field(default_factory=dict)
 
 
 class CompatibilityReport(BaseModel):
@@ -52,3 +54,4 @@ class CompatibilityReport(BaseModel):
     python_versions_detected: list[str] = Field(default_factory=list)
     packages: dict[str, str] = Field(default_factory=dict)
     sources: dict[str, str] = Field(default_factory=dict)
+    matched_verified_configuration_id: str | None = None

@@ -26,7 +26,7 @@
           "vendors": ["amd"],
           "requires_runtime": "rocm",
           "min_vram_bytes": 2000000000,
-          "notes": "Not officially supported by WhisperX. Community setups use ROCm PyTorch plus a CTranslate2-ROCm build. Inferbox has not verified this combination yet."
+          "notes": "Not officially supported by WhisperX. Community setups use ROCm PyTorch plus a CTranslate2-ROCm build unless a verified configuration matches."
         },
         {
           "id": "cpu",

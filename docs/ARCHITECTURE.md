@@ -23,7 +23,9 @@ src/inferbox/
 ├── ports/                  # One package per capability
 │   ├── hardware/{models.py,hardware.py}
 │   └── manifests/{models.py,manifests.py}
-├── manifests/applications/ # Bundled application manifests (e.g. whisperx.json)
+├── manifests/applications/<id>/
+│   ├── manifest.json
+│   └── verified_configs/*.json
 └── adaptors/
     ├── inbound/
     │   ├── dependencies.py # The one place inbound builds outbound adaptors

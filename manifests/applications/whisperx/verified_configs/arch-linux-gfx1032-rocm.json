@@ -1,0 +1,18 @@
+{
+  "id": "arch-linux-gfx1032-rocm",
+  "backend": "rocm",
+  "match": {
+    "os_systems": ["linux"],
+    "distribution_ids": ["arch"],
+    "gpu_vendors": ["amd"],
+    "gpu_architectures": ["gfx1032"],
+    "requires_runtime": "rocm"
+  },
+  "python": "3.12",
+  "env": {
+    "HSA_OVERRIDE_GFX_VERSION": "10.3.0"
+  },
+  "packages": {},
+  "notes": "Confirmed working on Arch Linux with Radeon RX 6600 XT (gfx1032). Confirm the env flag if your working setup differed.",
+  "source": "local"
+}
