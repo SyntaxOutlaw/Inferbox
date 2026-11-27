@@ -21,14 +21,18 @@ src/inferbox/
 │   ├── services/           # Product logic: <feature>_service.py (plain functions)
 │   └── errors.py           # Domain errors
 ├── ports/                  # One package per capability
-│   └── hardware/{models.py,hardware.py}
+│   ├── hardware/{models.py,hardware.py}
+│   └── manifests/{models.py,manifests.py}
+├── manifests/applications/ # Bundled application manifests (e.g. whisperx.json)
 └── adaptors/
     ├── inbound/
     │   ├── dependencies.py # The one place inbound builds outbound adaptors
-    │   └── cli/            # Typer commands (doctor, later check/install/run)
+    │   └── cli/            # Typer commands (doctor, check, later install/run)
     └── outbound/
-        └── hardware/
-            └── linux_adaptor.py   # LinuxHardwareInspector(HardwareInspector)
+        ├── hardware/
+        │   └── linux_adaptor.py      # LinuxHardwareInspector(HardwareInspector)
+        └── manifests/
+            └── filesystem_adaptor.py # FilesystemManifestCatalog(ManifestCatalog)
 ```
 
 Import rules, checked by import-linter (`make imports`):
@@ -124,9 +128,9 @@ constructed.
 | Milestone | Adds |
 |---|---|
 | 1 — Hardware discovery | `ports.hardware`, `LinuxHardwareInspector`, `diagnostics_service`, `inferbox doctor` |
-| 2 — Compatibility | Application manifest models, compatibility service, `inferbox check` |
+| 2 — Compatibility | `ports.manifests`, WhisperX manifest, `compatibility_service`, `inferbox check` |
 | 3 — Environments | Environment port + uv/venv adaptor, local state (SQLite later) |
-| 4 — Applications | Application manager service, manifests, install/run/uninstall |
+| 4 — Applications | Application manager service, install/run/uninstall |
 | 5 — Public release | Packaging, install script, CI, docs |
 
 ---

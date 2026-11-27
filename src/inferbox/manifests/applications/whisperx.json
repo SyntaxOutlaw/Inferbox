@@ -1,0 +1,50 @@
+{
+  "id": "whisperx",
+  "name": "WhisperX",
+  "summary": "Speech transcription with word-level alignment and optional speaker diarization.",
+  "runtime": {
+    "type": "python",
+    "versions": ["3.10", "3.11", "3.12", "3.13"]
+  },
+  "requirements": {
+    "os": ["linux"],
+    "architectures": ["x86_64"],
+    "gpu": {
+      "optional": true,
+      "backends": [
+        {
+          "id": "cuda",
+          "confidence": "supported",
+          "vendors": ["nvidia"],
+          "requires_runtime": "cuda",
+          "min_vram_bytes": 2000000000,
+          "notes": "Official GPU path: PyTorch CUDA + CTranslate2. CUDA toolkit 12.x is typically required for current WhisperX releases."
+        },
+        {
+          "id": "rocm",
+          "confidence": "community",
+          "vendors": ["amd"],
+          "requires_runtime": "rocm",
+          "min_vram_bytes": 2000000000,
+          "notes": "Not officially supported by WhisperX. Community setups use ROCm PyTorch plus a CTranslate2-ROCm build. Inferbox has not verified this combination yet."
+        },
+        {
+          "id": "cpu",
+          "confidence": "supported",
+          "vendors": [],
+          "requires_runtime": null,
+          "min_vram_bytes": null,
+          "notes": "Works without a GPU. Expect substantially slower transcription."
+        }
+      ]
+    }
+  },
+  "packages": {
+    "whisperx": ">=3.3.0",
+    "torch": "~=2.8.0",
+    "torchaudio": "~=2.8.0",
+    "ctranslate2": ">=4.5.0",
+    "faster-whisper": ">=1.2.0",
+    "pyannote-audio": ">=4.0.0"
+  }
+}

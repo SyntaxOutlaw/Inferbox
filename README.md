@@ -7,7 +7,7 @@ Hardware-aware environment manager for local AI.
 Inferbox discovers your machine, resolves what can run on it, and
 (eventually) provisions isolated environments for local AI applications.
 
-**Status:** Milestone 1 in progress — `inferbox doctor` hardware discovery.
+**Status:** Milestone 2 in progress — compatibility checks (`inferbox check whisperx`).
 
 ## Install (any Linux x86_64 machine)
 
@@ -20,7 +20,8 @@ That installs [`uv`](https://github.com/astral-sh/uv) if needed, then installs
 
 ```bash
 inferbox doctor
-inferbox doctor --json
+inferbox check whisperx
+inferbox check whisperx --json
 ```
 
 Update / reinstall from the latest `master`:

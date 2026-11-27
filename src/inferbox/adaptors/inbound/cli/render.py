@@ -3,6 +3,11 @@ from __future__ import annotations
 from rich.console import Console
 from rich.table import Table
 
+from inferbox.domain.models.compatibility import (
+    CompatibilityReport,
+    FindingSeverity,
+    OverallStatus,
+)
 from inferbox.domain.models.hardware import (
     CpuInfo,
     DoctorReport,
@@ -107,6 +112,86 @@ def render_doctor(report: DoctorReport, *, as_json: bool) -> None:
 
     console.print(table)
     console.print()
+
+
+def render_check(report: CompatibilityReport, *, as_json: bool) -> None:
+    if as_json:
+        console.print_json(report.model_dump_json(indent=2))
+        return
+
+    console.print()
+    console.print(
+        f"[bold]Inferbox Compatibility Check[/bold] — {report.application_name}"
+    )
+    console.print()
+    console.print(
+        f"Status: {_overall_style(report.overall_status)}{report.overall_status.value}[/]"
+    )
+
+    if report.recommended is not None:
+        plan = report.recommended
+        console.print(
+            f"Recommended: [bold]{plan.backend}[/bold] "
+            f"({plan.confidence.value}) — {plan.reason}"
+        )
+        for note in plan.notes:
+            console.print(f"  note: {note}")
+    else:
+        console.print("Recommended: [red]none[/red]")
+
+    console.print()
+    console.print("[bold]FINDINGS[/bold]")
+    for finding in report.findings:
+        console.print(
+            f"  {_finding_marker(finding.severity)} {finding.code}: {finding.message}"
+        )
+
+    if report.alternatives:
+        console.print()
+        console.print("[bold]OTHER BACKENDS[/bold]")
+        table = Table(show_header=True, header_style="bold", box=None, pad_edge=False)
+        table.add_column("Backend")
+        table.add_column("Confidence")
+        table.add_column("Selectable")
+        table.add_column("Reason")
+        for plan in report.alternatives:
+            table.add_row(
+                plan.backend,
+                plan.confidence.value,
+                "yes" if plan.selectable else "no",
+                plan.reason,
+            )
+        console.print(table)
+
+    console.print()
+    console.print("[bold]PYTHON[/bold]")
+    console.print(f"  required: {', '.join(report.python_versions_required) or '—'}")
+    console.print(f"  detected: {', '.join(report.python_versions_detected) or 'none'}")
+
+    if report.packages:
+        console.print()
+        console.print("[bold]PACKAGES (manifest)[/bold]")
+        for name, constraint in report.packages.items():
+            console.print(f"  {name}: {constraint}")
+
+    console.print()
+
+
+def _overall_style(status: OverallStatus) -> str:
+    return {
+        OverallStatus.READY: "[green]",
+        OverallStatus.POSSIBLE: "[yellow]",
+        OverallStatus.FALLBACK: "[yellow]",
+        OverallStatus.BLOCKED: "[red]",
+    }[status]
+
+
+def _finding_marker(severity: FindingSeverity) -> str:
+    return {
+        FindingSeverity.INFO: "[green]OK[/green]",
+        FindingSeverity.WARNING: "[yellow]WARN[/yellow]",
+        FindingSeverity.ERROR: "[red]ERR[/red]",
+    }[severity]
 
 
 def _line(label: str, value: str, status: ProbeStatus) -> None:

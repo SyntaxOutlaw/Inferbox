@@ -25,7 +25,7 @@ runtimes, dependencies and applications work together.
 |---|---|---|
 | 0 | Concept & foundation | Website, identity, architecture |
 | 1 | Hardware discovery | `inferbox doctor` / `--json` |
-| 2 | Compatibility engine | `inferbox check <app>` |
+| 2 | Compatibility engine | `inferbox check whisperx` |
 | 3 | Environment management | `inferbox env …` |
 | 4 | Application management | `install` / `run` / `list` / `uninstall` |
 | 5 | Public release | Standalone binaries, install script, CI |

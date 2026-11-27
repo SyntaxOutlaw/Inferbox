@@ -5,6 +5,7 @@ from typing import Annotated
 import typer
 
 from inferbox import __version__
+from inferbox.adaptors.inbound.cli import check as check_command
 from inferbox.adaptors.inbound.cli import doctor as doctor_command
 
 app = typer.Typer(
@@ -50,6 +51,7 @@ def version_command() -> None:
 
 
 doctor_command.register(app)
+check_command.register(app)
 
 
 def main() -> None:
