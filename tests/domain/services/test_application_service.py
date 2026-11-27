@@ -67,6 +67,7 @@ class FakeEnvironmentManager(EnvironmentManager):
             required_env=dict(plan.required_env),
             packages_installed=dict(plan.packages),
             verified_configuration_id=plan.verified_configuration_id,
+            default_args=list(plan.default_args),
             created_at=now,
             updated_at=now,
             notes=list(plan.notes),
@@ -220,6 +221,25 @@ def test_run_uses_console_script_and_args() -> None:
     assert launch.args == ["audio.wav", "--language", "en"]
     assert launch.cwd is None
     assert applications.get("whisperx") is not None
+
+
+def test_run_applies_pre_volta_compute_type_from_live_hardware() -> None:
+    environments = FakeEnvironmentManager()
+    environments.seed(_ready_env())
+    applications = FakeApplicationManager()
+    application_service.run_application(
+        "whisperx",
+        ["audio.wav"],
+        catalog=_catalog(),
+        environments=environments,
+        applications=applications,
+        inspector=FakeHardwareInspector(_nvidia_profile()),
+    )
+    assert applications.launches[0].args == [
+        "--compute_type",
+        "int8",
+        "audio.wav",
+    ]
 
 
 def test_run_applies_verified_default_args_for_rocm() -> None:

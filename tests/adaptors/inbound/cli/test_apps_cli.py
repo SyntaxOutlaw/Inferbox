@@ -63,6 +63,7 @@ class FakeEnvironmentManager(EnvironmentManager):
             required_env=dict(plan.required_env),
             packages_installed=dict(plan.packages),
             verified_configuration_id=plan.verified_configuration_id,
+            default_args=list(plan.default_args),
             created_at=now,
             updated_at=now,
             notes=list(plan.notes),
@@ -165,7 +166,7 @@ def test_execute_run_passes_args() -> None:
         applications=applications,
     )
     assert result.exit_code == 0
-    assert applications.launches[0].args == ["--help"]
+    assert applications.launches[0].args == ["--compute_type", "int8", "--help"]
 
 
 def test_execute_run_offers_install_when_missing() -> None:
@@ -189,7 +190,7 @@ def test_execute_run_offers_install_when_missing() -> None:
     assert prompted == ["whisperx"]
     assert applications.get("whisperx") is not None
     assert result.exit_code == 0
-    assert applications.launches[0].args == ["--help"]
+    assert applications.launches[0].args == ["--compute_type", "int8", "--help"]
 
 
 def test_execute_run_cancelled_install_reraises() -> None:

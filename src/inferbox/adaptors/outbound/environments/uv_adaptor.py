@@ -60,6 +60,7 @@ class UvEnvironmentManager(EnvironmentManager):
             required_env=dict(plan.required_env),
             packages_installed={},
             verified_configuration_id=plan.verified_configuration_id,
+            default_args=list(plan.default_args),
             created_at=now,
             updated_at=now,
             notes=list(plan.notes),

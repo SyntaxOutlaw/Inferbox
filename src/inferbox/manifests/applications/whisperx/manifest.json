@@ -50,7 +50,8 @@
   },
   "launch": {
     "kind": "console_script",
-    "target": "whisperx"
+    "target": "whisperx",
+    "cuda_pre_volta_args": ["--compute_type", "int8"]
   },
   "sources": {
     "summary": "https://github.com/m-bain/whisperX",

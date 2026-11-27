@@ -131,6 +131,7 @@ def plan_from_compatibility(
         required_env=dict(recommended.required_env),
         verified_configuration_id=recommended.verified_configuration_id,
         torch_index_url=torch_index_url,
+        default_args=list(recommended.default_args),
         notes=notes,
     )
 

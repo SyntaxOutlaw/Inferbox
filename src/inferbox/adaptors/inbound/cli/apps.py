@@ -87,6 +87,7 @@ def execute_run(
             catalog=catalog,
             environments=environments,
             applications=applications,
+            inspector=inspector,
         )
     except ApplicationNotInstalled:
         if confirm_install is None or inspector is None:
@@ -106,6 +107,7 @@ def execute_run(
             catalog=catalog,
             environments=environments,
             applications=applications,
+            inspector=inspector,
         )
 
 

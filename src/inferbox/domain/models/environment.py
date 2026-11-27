@@ -29,6 +29,7 @@ class EnvironmentPlan(BaseModel):
     required_env: dict[str, str] = Field(default_factory=dict)
     verified_configuration_id: str | None = None
     torch_index_url: str | None = None
+    default_args: list[str] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
 
 
@@ -46,6 +47,7 @@ class EnvironmentRecord(BaseModel):
     required_env: dict[str, str] = Field(default_factory=dict)
     packages_installed: dict[str, str] = Field(default_factory=dict)
     verified_configuration_id: str | None = None
+    default_args: list[str] = Field(default_factory=list)
     created_at: str
     updated_at: str
     notes: list[str] = Field(default_factory=list)

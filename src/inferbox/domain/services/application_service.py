@@ -18,7 +18,7 @@ from inferbox.domain.models.application import (
 )
 from inferbox.domain.models.environment import EnvironmentRecord, EnvironmentStatus
 from inferbox.domain.models.manifest import ApplicationManifest
-from inferbox.domain.services import environment_service
+from inferbox.domain.services import environment_service, torch_index_service
 from inferbox.ports.applications import (
     ApplicationLaunchError as PortLaunchError,
 )
@@ -97,6 +97,7 @@ def run_application(
     catalog: ManifestCatalog,
     environments: EnvironmentManager,
     applications: ApplicationManager,
+    inspector: HardwareInspector | None = None,
 ) -> LaunchResult:
     try:
         manifest = catalog.get(application_id)
@@ -133,7 +134,7 @@ def run_application(
             )
         )
 
-    request = _launch_request(manifest, environment, args)
+    request = _launch_request(manifest, environment, args, inspector=inspector)
     try:
         return applications.launch(request)
     except PortLaunchError as err:
@@ -169,6 +170,8 @@ def _launch_request(
     manifest: ApplicationManifest,
     environment: EnvironmentRecord,
     args: list[str],
+    *,
+    inspector: HardwareInspector | None = None,
 ) -> LaunchRequest:
     launch = manifest.launch
     if launch is None:
@@ -177,7 +180,7 @@ def _launch_request(
             f"application '{manifest.id}' has no launch configuration yet",
         )
     launch_args = _merge_launch_args(
-        _default_args_for(manifest, environment),
+        _default_args_for(manifest, environment, inspector=inspector),
         args,
     )
     # Keep the caller's working directory so relative audio/input paths resolve.
@@ -201,14 +204,33 @@ def _launch_request(
 
 
 def _default_args_for(
-    manifest: ApplicationManifest, environment: EnvironmentRecord
+    manifest: ApplicationManifest,
+    environment: EnvironmentRecord,
+    *,
+    inspector: HardwareInspector | None = None,
 ) -> list[str]:
-    if not environment.verified_configuration_id:
-        return []
-    for config in manifest.verified_configurations:
-        if config.id == environment.verified_configuration_id:
-            return list(config.default_args)
-    return []
+    # Recipe frozen at install/create time (includes pre-Volta CUDA compute type,
+    # verified ROCm --device cpu, etc). Fall back to live hardware / verified
+    # config for older environment records that predate default_args persistence.
+    if environment.default_args:
+        return list(environment.default_args)
+
+    args: list[str] = []
+    if (
+        environment.backend == "cuda"
+        and manifest.launch is not None
+        and manifest.launch.cuda_pre_volta_args
+        and inspector is not None
+        and torch_index_service.is_cuda_pre_volta(inspector.inspect())
+    ):
+        args = list(manifest.launch.cuda_pre_volta_args)
+
+    if environment.verified_configuration_id:
+        for config in manifest.verified_configurations:
+            if config.id == environment.verified_configuration_id:
+                args = _merge_launch_args(args, list(config.default_args))
+                break
+    return args
 
 
 def _merge_launch_args(default_args: list[str], user_args: list[str]) -> list[str]:

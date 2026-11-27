@@ -140,6 +140,8 @@ def render_check(report: CompatibilityReport, *, as_json: bool) -> None:
             console.print(f"  verified config: {plan.verified_configuration_id}")
         if plan.torch_index_url:
             console.print(f"  torch index: {plan.torch_index_url}")
+        if plan.default_args:
+            console.print(f"  launch defaults: {' '.join(plan.default_args)}")
         if plan.required_env:
             rendered = " ".join(
                 f"{key}={value}" for key, value in plan.required_env.items()

@@ -66,6 +66,7 @@ class FakeEnvironmentManager(EnvironmentManager):
             required_env=dict(plan.required_env),
             packages_installed=dict(plan.packages),
             verified_configuration_id=plan.verified_configuration_id,
+            default_args=list(plan.default_args),
             created_at=now,
             updated_at=now,
             notes=list(plan.notes),
@@ -174,6 +175,7 @@ def test_create_whisperx_cuda_plan() -> None:
     assert "whisperx" in record.packages_installed
     plan = manager.created_plans[0]
     assert plan.torch_index_url == "https://download.pytorch.org/whl/cu126"
+    assert plan.default_args == ["--compute_type", "int8"]
 
 
 def test_create_whisperx_verified_rocm_plan() -> None:

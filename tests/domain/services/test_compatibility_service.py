@@ -125,7 +125,9 @@ def test_whisperx_on_nvidia_cuda_is_ready() -> None:
     assert (
         report.recommended.torch_index_url == "https://download.pytorch.org/whl/cu126"
     )
+    assert report.recommended.default_args == ["--compute_type", "int8"]
     assert any(finding.code == "torch_index" for finding in report.findings)
+    assert any(finding.code == "launch_defaults" for finding in report.findings)
 
 
 def test_whisperx_old_nvidia_driver_falls_back_to_cpu() -> None:

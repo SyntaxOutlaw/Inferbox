@@ -68,6 +68,7 @@ def resolve_compatibility(
         for plan in plans
     ]
     plans = [_attach_torch_index(profile, plan, findings) for plan in plans]
+    plans = [_attach_default_args(profile, plan, manifest) for plan in plans]
     selectable = [plan for plan in plans if plan.selectable]
     # Prefer a usable GPU backend over CPU, then stronger confidence.
     selectable.sort(
@@ -121,6 +122,14 @@ def resolve_compatibility(
                     code="torch_index",
                     severity=FindingSeverity.INFO,
                     message=f"Torch wheel index: {recommended.torch_index_url}",
+                )
+            )
+        if recommended.default_args:
+            findings.append(
+                Finding(
+                    code="launch_defaults",
+                    severity=FindingSeverity.INFO,
+                    message=("Launch defaults: " + " ".join(recommended.default_args)),
                 )
             )
 
@@ -371,8 +380,72 @@ def _apply_verified_configuration(
             notes.append(f"Torch index from verified config: {config.torch_index_url}")
             updates["notes"] = notes
             updates["torch_index_url"] = config.torch_index_url
+        if config.default_args:
+            updates["default_args"] = list(config.default_args)
         return plan.model_copy(update=updates)
     return plan
+
+
+def _attach_default_args(
+    profile: HardwareProfile,
+    plan: BackendPlan,
+    manifest: ApplicationManifest,
+) -> BackendPlan:
+    if not plan.selectable:
+        return plan
+
+    args = list(plan.default_args)
+    launch = manifest.launch
+    if (
+        plan.backend == "cuda"
+        and launch is not None
+        and launch.cuda_pre_volta_args
+        and torch_index_service.is_cuda_pre_volta(profile)
+    ):
+        # Verified/config args win when the same flag is already present.
+        args = _merge_arg_lists(launch.cuda_pre_volta_args, args)
+        notes = [
+            *plan.notes,
+            (
+                "Pre-Volta CUDA GPU: applying launch compute defaults "
+                f"({' '.join(launch.cuda_pre_volta_args)})"
+            ),
+        ]
+        return plan.model_copy(update={"default_args": args, "notes": notes})
+    return plan.model_copy(update={"default_args": args})
+
+
+def _merge_arg_lists(base: list[str], override: list[str]) -> list[str]:
+    """Like launch-arg merge: override flags replace base flags."""
+    override_flags: set[str] = set()
+    for token in override:
+        if token.startswith("-"):
+            override_flags.add(token.split("=", 1)[0])
+
+    merged: list[str] = []
+    index = 0
+    while index < len(base):
+        token = base[index]
+        if token.startswith("-"):
+            flag = token.split("=", 1)[0]
+            takes_value = (
+                "=" not in token
+                and index + 1 < len(base)
+                and not base[index + 1].startswith("-")
+            )
+            if flag in override_flags:
+                index += 2 if takes_value else 1
+                continue
+            merged.append(token)
+            if takes_value:
+                merged.append(base[index + 1])
+                index += 2
+            else:
+                index += 1
+            continue
+        merged.append(token)
+        index += 1
+    return [*merged, *override]
 
 
 def _attach_torch_index(

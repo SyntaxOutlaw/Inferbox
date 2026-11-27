@@ -65,6 +65,9 @@ class LaunchSpec(BaseModel):
 
     kind: Literal["module", "console_script"]
     target: str
+    # Applied on CUDA GPUs with compute capability < 7.0 (pre-Volta), e.g. GTX 1060.
+    # CTranslate2/WhisperX default to float16, which those cards reject.
+    cuda_pre_volta_args: list[str] = Field(default_factory=list)
 
 
 class ApplicationManifest(BaseModel):

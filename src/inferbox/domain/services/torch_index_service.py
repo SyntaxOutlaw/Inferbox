@@ -45,6 +45,15 @@ class TorchIndexResolution:
     reason: str
 
 
+def is_cuda_pre_volta(profile: HardwareProfile) -> bool:
+    """True for NVIDIA GPUs with compute capability major < 7 (e.g. GTX 1060)."""
+    gpu = _first_gpu(profile, vendor="nvidia")
+    if gpu is None:
+        return False
+    sm = _parse_sm(gpu.architecture)
+    return sm is not None and sm[0] < 7
+
+
 def resolve_torch_index(
     backend: Literal["cuda", "rocm", "cpu"],
     profile: HardwareProfile,
