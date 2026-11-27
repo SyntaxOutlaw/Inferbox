@@ -41,3 +41,5 @@ class ApplicationManifest(BaseModel):
     runtime: RuntimeRequirement
     requirements: ApplicationRequirements
     packages: dict[str, str] = Field(default_factory=dict)
+    # Claim -> URL, or the literal "guesstimation" when Inferbox invented the value.
+    sources: dict[str, str] = Field(default_factory=dict)

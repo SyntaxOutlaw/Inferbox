@@ -105,6 +105,7 @@ def resolve_compatibility(
         python_versions_required=required_python,
         python_versions_detected=detected_python,
         packages=dict(manifest.packages),
+        sources=dict(manifest.sources),
     )
 
 

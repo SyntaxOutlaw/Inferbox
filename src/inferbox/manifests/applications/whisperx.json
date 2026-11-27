@@ -46,5 +46,16 @@
     "ctranslate2": ">=4.5.0",
     "faster-whisper": ">=1.2.0",
     "pyannote-audio": ">=4.0.0"
+  },
+  "sources": {
+    "summary": "https://github.com/m-bain/whisperX",
+    "python_versions": "https://pypi.org/project/whisperx/",
+    "packages": "https://pypi.org/project/whisperx/",
+    "backend_cuda": "https://github.com/m-bain/whisperX",
+    "backend_cpu": "https://github.com/m-bain/whisperX",
+    "backend_rocm": "https://github.com/m-bain/whisperX/issues/566",
+    "cuda_toolkit_note": "https://github.com/m-bain/whisperX",
+    "min_vram_bytes": "guesstimation",
+    "os_linux_x86_64": "guesstimation"
   }
 }

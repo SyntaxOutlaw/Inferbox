@@ -51,3 +51,4 @@ class CompatibilityReport(BaseModel):
     python_versions_required: list[str] = Field(default_factory=list)
     python_versions_detected: list[str] = Field(default_factory=list)
     packages: dict[str, str] = Field(default_factory=dict)
+    sources: dict[str, str] = Field(default_factory=dict)

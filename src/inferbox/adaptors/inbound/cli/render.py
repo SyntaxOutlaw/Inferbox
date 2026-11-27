@@ -174,6 +174,12 @@ def render_check(report: CompatibilityReport, *, as_json: bool) -> None:
         for name, constraint in report.packages.items():
             console.print(f"  {name}: {constraint}")
 
+    if report.sources:
+        console.print()
+        console.print("[bold]SOURCES[/bold]")
+        for claim, source in report.sources.items():
+            console.print(f"  {claim}: {source}")
+
     console.print()
 
 
