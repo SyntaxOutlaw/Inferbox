@@ -111,43 +111,49 @@ class LinuxHardwareInspector(HardwareInspector):
         )
 
     def _probe_gpus(self) -> list[GpuInfo]:
+        # Prefer specialist tools (they know VRAM / architecture). lspci is a
+        # fallback and often also sees QEMU/virtio display devices.
         gpus: list[GpuInfo] = []
 
-        rocminfo_gpus = self._gpus_from_rocminfo()
-        if rocminfo_gpus:
-            gpus.extend(rocminfo_gpus)
-
-        lspci_gpus = self._gpus_from_lspci()
-        for candidate in lspci_gpus:
-            if not _gpu_already_listed(gpus, candidate):
+        for candidate in self._gpus_from_rocminfo():
+            if not _is_virtual_gpu(candidate) and not _gpu_already_listed(
+                gpus, candidate
+            ):
                 gpus.append(candidate)
 
-        if not gpus:
-            nvidia = self._gpu_from_nvidia_smi()
-            if nvidia is not None:
-                gpus.append(nvidia)
+        for candidate in self._gpus_from_nvidia_smi():
+            if not _is_virtual_gpu(candidate) and not _gpu_already_listed(
+                gpus, candidate
+            ):
+                gpus.append(candidate)
+
+        for candidate in self._gpus_from_lspci():
+            if _is_virtual_gpu(candidate):
+                continue
+            if _gpu_already_listed(gpus, candidate):
+                continue
+            gpus.append(candidate)
 
         if not gpus:
             return [
                 GpuInfo(
                     status=ProbeStatus.MISSING,
-                    detail="No GPU detected via rocminfo, lspci or nvidia-smi",
+                    detail="No GPU detected via rocminfo, nvidia-smi or lspci",
                 )
             ]
 
-        vram_bytes = _vram_from_sysfs()
-        driver = _amd_driver_version() or _nvidia_driver_version()
-        return [
-            gpu.model_copy(
-                update={
-                    "vram_bytes": gpu.vram_bytes
-                    if gpu.vram_bytes is not None
-                    else vram_bytes,
-                    "driver": gpu.driver or driver,
-                }
-            )
-            for gpu in gpus
-        ]
+        amd_vram = _vram_from_sysfs()
+        amd_driver = _amd_driver_version()
+        enriched: list[GpuInfo] = []
+        for gpu in gpus:
+            updates: dict[str, object] = {}
+            if gpu.vendor == "amd":
+                if gpu.vram_bytes is None and amd_vram is not None:
+                    updates["vram_bytes"] = amd_vram
+                if gpu.driver is None and amd_driver is not None:
+                    updates["driver"] = amd_driver
+            enriched.append(gpu.model_copy(update=updates) if updates else gpu)
+        return enriched
 
     def _gpus_from_rocminfo(self) -> list[GpuInfo]:
         output = _run_optional(["rocminfo"])
@@ -199,38 +205,46 @@ class LinuxHardwareInspector(HardwareInspector):
             )
         return gpus
 
-    def _gpu_from_nvidia_smi(self) -> GpuInfo | None:
+    def _gpus_from_nvidia_smi(self) -> list[GpuInfo]:
         output = _run_optional(
             [
                 "nvidia-smi",
-                "--query-gpu=name,driver_version,memory.total",
+                "--query-gpu=name,driver_version,memory.total,compute_cap",
                 "--format=csv,noheader,nounits",
             ]
         )
         if output is None or not output.strip():
-            return None
-        first = output.strip().splitlines()[0]
-        parts = [part.strip() for part in first.split(",")]
-        if len(parts) < 3:
-            return GpuInfo(
-                status=ProbeStatus.PARTIAL,
-                vendor="nvidia",
-                model=parts[0] if parts else None,
-                detail="detected via nvidia-smi",
+            return []
+
+        gpus: list[GpuInfo] = []
+        for line in output.strip().splitlines():
+            parts = [part.strip() for part in line.split(",")]
+            if not parts or not parts[0]:
+                continue
+            name = parts[0]
+            driver = parts[1] if len(parts) > 1 and parts[1] else None
+            memory_mib = parts[2] if len(parts) > 2 else None
+            compute_cap = parts[3] if len(parts) > 3 and parts[3] else None
+            try:
+                vram_bytes = (
+                    int(float(memory_mib) * 1024 * 1024) if memory_mib else None
+                )
+            except ValueError:
+                vram_bytes = None
+            gpus.append(
+                GpuInfo(
+                    status=ProbeStatus.OK
+                    if vram_bytes is not None
+                    else ProbeStatus.PARTIAL,
+                    vendor="nvidia",
+                    model=name,
+                    architecture=_sm_architecture(compute_cap),
+                    driver=driver,
+                    vram_bytes=vram_bytes,
+                    detail="detected via nvidia-smi",
+                )
             )
-        name, driver, memory_mib = parts[0], parts[1], parts[2]
-        try:
-            vram_bytes = int(float(memory_mib) * 1024 * 1024)
-        except ValueError:
-            vram_bytes = None
-        return GpuInfo(
-            status=ProbeStatus.OK,
-            vendor="nvidia",
-            model=name,
-            driver=driver or None,
-            vram_bytes=vram_bytes,
-            detail="detected via nvidia-smi",
-        )
+        return gpus
 
     def _probe_compute_runtimes(self) -> list[ComputeRuntime]:
         runtimes: list[ComputeRuntime] = []
@@ -486,17 +500,52 @@ def _vendor_from_lspci_line(line: str) -> str | None:
 
 
 def _model_from_lspci_line(line: str) -> str | None:
-    # e.g. "0a:00.0 VGA compatible controller: Advanced Micro Devices, Inc. [AMD/ATI] Navi 23 [Radeon RX 6600/6600 XT/6600M] (rev c1)"
+    # lspci -nn examples:
+    #   ... [AMD/ATI] Navi 23 [Radeon RX 6600/6600 XT/6600M] [1002:73ff] (rev c1)
+    #   ... NVIDIA Corporation GP106 [GeForce GTX 1060 6GB] [10de:1c03] (rev a1)
+    # Prefer marketing-name brackets; skip class codes and vendor:device ids.
+    for candidate in re.findall(r"\[([^\]]+)\]", line):
+        text = candidate.strip()
+        if re.fullmatch(r"[0-9a-f]{4}", text, re.I):
+            continue
+        if re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{4}", text, re.I):
+            continue
+        if text.upper() in {"AMD/ATI", "AMD", "ATI"}:
+            continue
+        return text
     if ":" not in line:
         return None
-    after_type = line.split(":", 2)[-1].strip()
-    bracket = re.search(r"\[([^\]]*Radeon[^\]]*)\]", after_type)
-    if bracket:
-        return bracket.group(1).strip()
-    nvidia = re.search(r"(GeForce|RTX|GTX|Quadro|Tesla)[^\[\(]*", after_type)
-    if nvidia:
-        return nvidia.group(0).strip()
-    return after_type or None
+    return line.split(":", 2)[-1].strip() or None
+
+
+def _sm_architecture(compute_cap: str | None) -> str | None:
+    if not compute_cap:
+        return None
+    match = re.fullmatch(r"(\d+)\.(\d+)", compute_cap.strip())
+    if match is None:
+        return compute_cap.strip()
+    return f"sm_{match.group(1)}{match.group(2)}"
+
+
+def _is_virtual_gpu(gpu: GpuInfo) -> bool:
+    haystack = " ".join(
+        part
+        for part in (gpu.model, gpu.vendor, gpu.detail, gpu.pci_id, gpu.driver)
+        if part
+    ).lower()
+    markers = (
+        "qemu",
+        "virtio",
+        "bochs",
+        "cirrus",
+        "vmware",
+        "virtualbox",
+        "device 1234:1111",
+        "1234:1111",
+        "std vga",
+        "aspeed",
+    )
+    return any(marker in haystack for marker in markers)
 
 
 def _gpu_tokens(model: str) -> set[str]:
