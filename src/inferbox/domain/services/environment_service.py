@@ -21,7 +21,8 @@ from inferbox.ports.hardware import HardwareInspector
 from inferbox.ports.manifests import ManifestCatalog, ManifestNotFound
 
 _TORCH_INDEX = {
-    "cuda": "https://download.pytorch.org/whl/cu124",
+    # cu126 has torch 2.8 and still includes Pascal (e.g. GTX 1060).
+    "cuda": "https://download.pytorch.org/whl/cu126",
     "rocm": "https://download.pytorch.org/whl/rocm6.3",
     "cpu": "https://download.pytorch.org/whl/cpu",
 }

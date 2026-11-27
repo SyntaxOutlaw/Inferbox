@@ -35,7 +35,7 @@ def _plan(**overrides) -> EnvironmentPlan:
         "confidence": Confidence.SUPPORTED,
         "python_version": "3.12",
         "packages": {"torch": "~=2.8.0", "whisperx": ">=3.3.0"},
-        "torch_index_url": "https://download.pytorch.org/whl/cu124",
+        "torch_index_url": "https://download.pytorch.org/whl/cu126",
         "notes": ["test"],
     }
     payload.update(overrides)
@@ -52,7 +52,7 @@ def test_create_persists_ready_record(tmp_path: Path) -> None:
     assert any(cmd[:2] == ["pip", "install"] for cmd in manager.commands)
     torch_cmd = next(cmd for cmd in manager.commands if "torch~=2.8.0" in cmd)
     assert "--index-url" in torch_cmd
-    assert "https://download.pytorch.org/whl/cu124" in torch_cmd
+    assert "https://download.pytorch.org/whl/cu126" in torch_cmd
 
 
 def test_create_rejects_duplicate(tmp_path: Path) -> None:
