@@ -180,13 +180,14 @@ def _launch_request(
         _default_args_for(manifest, environment),
         args,
     )
+    # Keep the caller's working directory so relative audio/input paths resolve.
     if launch.kind == "module":
         return LaunchRequest(
             application_id=manifest.id,
             executable=environment.python_executable,
             args=["-m", launch.target, *launch_args],
             extra_env=dict(environment.required_env),
-            cwd=environment.path,
+            cwd=None,
         )
 
     script = Path(environment.path) / "bin" / launch.target
@@ -195,7 +196,7 @@ def _launch_request(
         executable=str(script),
         args=launch_args,
         extra_env=dict(environment.required_env),
-        cwd=environment.path,
+        cwd=None,
     )
 
 
