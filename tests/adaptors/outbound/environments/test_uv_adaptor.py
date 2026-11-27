@@ -18,14 +18,13 @@ class StubUvEnvironmentManager(UvEnvironmentManager):
     def _ensure_uv(self) -> None:
         return
 
-    def _run_uv(self, args: list[str]) -> str:
+    def _run_uv(self, args: list[str]) -> None:
         self.commands.append(list(args))
         if args[:1] == ["venv"]:
             env_path = Path(args[-1])
             bin_dir = env_path / "bin"
             bin_dir.mkdir(parents=True, exist_ok=True)
             (bin_dir / "python").write_text("#!/bin/sh\n", encoding="utf-8")
-        return ""
 
 
 def _plan(**overrides) -> EnvironmentPlan:
@@ -65,7 +64,7 @@ def test_create_rejects_duplicate(tmp_path: Path) -> None:
 
 def test_create_marks_broken_on_failure(tmp_path: Path) -> None:
     class FailingManager(StubUvEnvironmentManager):
-        def _run_uv(self, args: list[str]) -> str:
+        def _run_uv(self, args: list[str]) -> None:
             raise EnvironmentProvisionError("boom")
 
     manager = FailingManager(tmp_path)
@@ -95,3 +94,9 @@ def test_missing_uv_raises(tmp_path: Path) -> None:
     manager = NoUvManager(data_home=tmp_path)
     with pytest.raises(EnvironmentProvisionError, match="uv is not on PATH"):
         manager.create(_plan())
+
+
+def test_announce_prints_progress(tmp_path: Path, capsys) -> None:
+    manager = UvEnvironmentManager(data_home=tmp_path)
+    manager._announce("Installing Python 3.12")
+    assert "==> Installing Python 3.12" in capsys.readouterr().err

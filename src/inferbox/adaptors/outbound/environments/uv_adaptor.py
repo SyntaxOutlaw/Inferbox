@@ -5,6 +5,7 @@ import logging
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from inferbox.domain.models.environment import (
@@ -67,7 +68,13 @@ class UvEnvironmentManager(EnvironmentManager):
 
         try:
             self._ensure_uv()
+            self._announce(
+                f"Provisioning {plan.application_name} "
+                f"({plan.backend}, Python {plan.python_version}) → {env_path}"
+            )
+            self._announce(f"Ensuring Python {plan.python_version} via uv")
             self._run_uv(["python", "install", plan.python_version])
+            self._announce(f"Creating venv at {env_path}")
             self._run_uv(
                 [
                     "venv",
@@ -92,6 +99,7 @@ class UvEnvironmentManager(EnvironmentManager):
                 }
             )
             self._save_record(record)
+            self._announce(f"Environment ready: {plan.application_id}")
             return record
         except Exception as err:
             broken = record.model_copy(
@@ -139,6 +147,8 @@ class UvEnvironmentManager(EnvironmentManager):
             specs = [
                 f"{name}{constraint}" for name, constraint in torch_packages.items()
             ]
+            index_note = f" from {plan.torch_index_url}" if plan.torch_index_url else ""
+            self._announce(f"Installing torch stack{index_note}: {', '.join(specs)}")
             command = ["pip", "install", "--python", str(python), *specs]
             if plan.torch_index_url:
                 command.extend(["--index-url", plan.torch_index_url])
@@ -148,6 +158,7 @@ class UvEnvironmentManager(EnvironmentManager):
             specs = [
                 f"{name}{constraint}" for name, constraint in other_packages.items()
             ]
+            self._announce(f"Installing packages: {', '.join(specs)}")
             self._run_uv(["pip", "install", "--python", str(python), *specs])
 
     def _ensure_uv(self) -> None:
@@ -156,25 +167,27 @@ class UvEnvironmentManager(EnvironmentManager):
                 "uv is not on PATH; install uv to provision environments"
             )
 
-    def _run_uv(self, args: list[str]) -> str:
+    def _run_uv(self, args: list[str]) -> None:
+        """Run uv with live stdout/stderr so CLI users see progress."""
         command = ["uv", *args]
-        logger.info("running: %s", " ".join(command))
+        rendered = " ".join(command)
+        logger.info("running: %s", rendered)
+        print(f"$ {rendered}", flush=True)
         try:
             completed = subprocess.run(
                 command,
                 check=False,
-                capture_output=True,
-                text=True,
                 env=os.environ.copy(),
             )
         except OSError as err:
             raise EnvironmentProvisionError(f"failed to run uv: {err}") from err
         if completed.returncode != 0:
-            detail = (completed.stderr or completed.stdout or "").strip()
             raise EnvironmentProvisionError(
-                f"uv {' '.join(args)} failed: {detail or completed.returncode}"
+                f"uv {' '.join(args)} failed with exit code {completed.returncode}"
             )
-        return completed.stdout
+
+    def _announce(self, message: str) -> None:
+        print(f"==> {message}", file=sys.stderr, flush=True)
 
     def _load_state(self) -> dict[str, EnvironmentRecord]:
         if not self._state_path.is_file():
