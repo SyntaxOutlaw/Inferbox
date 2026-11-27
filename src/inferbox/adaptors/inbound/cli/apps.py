@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import typer
 
 from inferbox.adaptors.inbound.cli.render import (
@@ -75,14 +77,36 @@ def execute_run(
     catalog: ManifestCatalog,
     environments: EnvironmentManager,
     applications: ApplicationManager,
+    inspector: HardwareInspector | None = None,
+    confirm_install: Callable[[str], bool] | None = None,
 ) -> LaunchResult:
-    return application_service.run_application(
-        application_id,
-        args,
-        catalog=catalog,
-        environments=environments,
-        applications=applications,
-    )
+    try:
+        return application_service.run_application(
+            application_id,
+            args,
+            catalog=catalog,
+            environments=environments,
+            applications=applications,
+        )
+    except ApplicationNotInstalled:
+        if confirm_install is None or inspector is None:
+            raise
+        if not confirm_install(application_id):
+            raise
+        execute_install(
+            application_id,
+            inspector=inspector,
+            catalog=catalog,
+            environments=environments,
+            applications=applications,
+        )
+        return application_service.run_application(
+            application_id,
+            args,
+            catalog=catalog,
+            environments=environments,
+            applications=applications,
+        )
 
 
 def register(app: typer.Typer) -> None:
@@ -143,9 +167,8 @@ def register(app: typer.Typer) -> None:
         ctx: typer.Context,
         application: str = typer.Argument(help="Application id, e.g. whisperx"),
     ) -> None:
-        """Run an installed application. Pass app args after the name."""
-        catalog = get_manifest_catalog()
-        environments, applications = _env_and_apps()
+        """Run an application. Offers to install first if it is missing."""
+        inspector, catalog, environments, applications = _ports()
         try:
             result = execute_run(
                 application,
@@ -153,23 +176,31 @@ def register(app: typer.Typer) -> None:
                 catalog=catalog,
                 environments=environments,
                 applications=applications,
+                inspector=inspector,
+                confirm_install=_confirm_install,
             )
         except ApplicationNotFound as err:
             typer.secho(str(err), fg=typer.colors.RED, err=True)
             raise typer.Exit(code=2) from err
         except ApplicationNotInstalled as err:
-            typer.secho(str(err), fg=typer.colors.RED, err=True)
-            typer.secho(
-                f"Install first: inferbox install {application}",
-                err=True,
-            )
+            typer.secho("Install cancelled.", err=True)
             raise typer.Exit(code=2) from err
+        except (CompatibilityBlocked, EnvironmentProvisionError) as err:
+            typer.secho(str(err), fg=typer.colors.RED, err=True)
+            raise typer.Exit(code=1) from err
         except ApplicationLaunchError as err:
             typer.secho(str(err), fg=typer.colors.RED, err=True)
             raise typer.Exit(code=1) from err
 
         if result.exit_code != 0:
             raise typer.Exit(code=result.exit_code)
+
+
+def _confirm_install(application_id: str) -> bool:
+    return typer.confirm(
+        f"{application_id} is not installed. Install it now?",
+        default=True,
+    )
 
 
 def _applications() -> ApplicationManager:

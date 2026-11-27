@@ -168,6 +168,51 @@ def test_execute_run_passes_args() -> None:
     assert applications.launches[0].args == ["--help"]
 
 
+def test_execute_run_offers_install_when_missing() -> None:
+    environments = FakeEnvironmentManager()
+    applications = FakeApplicationManager()
+    prompted: list[str] = []
+
+    def confirm(application_id: str) -> bool:
+        prompted.append(application_id)
+        return True
+
+    result = apps_command.execute_run(
+        "whisperx",
+        ["--help"],
+        catalog=FilesystemManifestCatalog(),
+        environments=environments,
+        applications=applications,
+        inspector=FakeHardwareInspector(_nvidia_profile()),
+        confirm_install=confirm,
+    )
+    assert prompted == ["whisperx"]
+    assert applications.get("whisperx") is not None
+    assert result.exit_code == 0
+    assert applications.launches[0].args == ["--help"]
+
+
+def test_execute_run_cancelled_install_reraises() -> None:
+    from inferbox.domain.errors import ApplicationNotInstalled
+
+    environments = FakeEnvironmentManager()
+    applications = FakeApplicationManager()
+
+    try:
+        apps_command.execute_run(
+            "whisperx",
+            [],
+            catalog=FilesystemManifestCatalog(),
+            environments=environments,
+            applications=applications,
+            inspector=FakeHardwareInspector(_nvidia_profile()),
+            confirm_install=lambda _app: False,
+        )
+        raise AssertionError("expected ApplicationNotInstalled")
+    except ApplicationNotInstalled:
+        assert applications.get("whisperx") is None
+
+
 def test_help_lists_app_commands() -> None:
     runner = CliRunner()
     result = runner.invoke(app, ["--help"])
