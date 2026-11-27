@@ -1,7 +1,6 @@
 #!/usr/bin/env sh
 # Inferbox installer — Linux x86_64 for now.
 #
-#   curl -fsSL https://inferbox.dev/install.sh | sh
 #   curl -fsSL https://raw.githubusercontent.com/SyntaxOutlaw/Inferbox/master/install.sh | sh
 #
 # Optional env:
@@ -17,9 +16,8 @@ USER_BIN_DIR="${HOME}/.local/bin"
 SYSTEM_BIN_DIR="/usr/local/bin"
 PATH_LINE='export PATH="$HOME/.local/bin:$PATH"'
 PATH_MARKER="# inferbox installer: ensure ~/.local/bin is on PATH"
+BASH_PROFILE_MARKER="# inferbox installer: source bashrc for login shells"
 
-# Chosen during install_inferbox.
-BIN_DIR=""
 INFERBOX_BIN=""
 
 info() { printf '==> %s\n' "$*"; }
@@ -35,59 +33,10 @@ can_write_dir() {
   if [ -d "$dir" ] && [ -w "$dir" ]; then
     return 0
   fi
-  # Directory may not exist yet (common for ~/.local/bin).
   if mkdir -p "$dir" 2>/dev/null && [ -w "$dir" ]; then
     return 0
   fi
   return 1
-}
-
-choose_bin_dir() {
-  # Prefer a directory already on a normal login PATH so `inferbox` works
-  # in the same shell after `curl | sh` without a manual export.
-  if can_write_dir "$SYSTEM_BIN_DIR"; then
-    BIN_DIR="$SYSTEM_BIN_DIR"
-  elif can_write_dir "$USER_BIN_DIR"; then
-    BIN_DIR="$USER_BIN_DIR"
-  else
-    die "cannot write to ${SYSTEM_BIN_DIR} or ${USER_BIN_DIR}"
-  fi
-  INFERBOX_BIN="${BIN_DIR}/inferbox"
-}
-
-path_has_dir() {
-  case ":${PATH}:" in
-    *:"$1":*) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
-ensure_dir_on_path() {
-  dir="$1"
-  if ! path_has_dir "$dir"; then
-    PATH="${dir}:${PATH}"
-    export PATH
-  fi
-}
-
-persist_user_path() {
-  # Only needed when we installed to ~/.local/bin.
-  [ "$BIN_DIR" = "$USER_BIN_DIR" ] || return 0
-
-  for rc in "${HOME}/.bashrc" "${HOME}/.profile" "${HOME}/.zshrc"; do
-    if [ "$rc" = "${HOME}/.bashrc" ] || [ -f "$rc" ]; then
-      :
-    else
-      continue
-    fi
-
-    if [ -f "$rc" ] && grep -Fq "$PATH_MARKER" "$rc" 2>/dev/null; then
-      continue
-    fi
-
-    printf '\n%s\n%s\n' "$PATH_MARKER" "$PATH_LINE" >>"$rc"
-    info "added ~/.local/bin to PATH in ${rc}"
-  done
 }
 
 detect_platform() {
@@ -106,7 +55,11 @@ detect_platform() {
 }
 
 install_uv() {
-  ensure_dir_on_path "$USER_BIN_DIR"
+  if [ -x "${USER_BIN_DIR}/uv" ]; then
+    PATH="${USER_BIN_DIR}:${PATH}"
+    export PATH
+  fi
+
   if command -v uv >/dev/null 2>&1; then
     info "uv already installed ($(uv --version))"
     return
@@ -115,54 +68,132 @@ install_uv() {
   need_cmd curl
   info "installing uv"
   curl -LsSf https://astral.sh/uv/install.sh | sh
-  ensure_dir_on_path "$USER_BIN_DIR"
+  PATH="${USER_BIN_DIR}:${PATH}"
+  export PATH
   command -v uv >/dev/null 2>&1 || die "uv installed but not on PATH"
 }
 
-install_inferbox() {
-  choose_bin_dir
-  ensure_dir_on_path "$BIN_DIR"
-  ensure_dir_on_path "$USER_BIN_DIR"
-
+install_inferbox_package() {
   spec="git+${REPO_HTTPS}@${REF}"
-  info "installing inferbox to ${BIN_DIR} from ${spec}"
+  info "installing inferbox package from ${spec}"
 
-  # uv tool shims go to UV_TOOL_BIN_DIR. Prefer /usr/local/bin when writable
-  # so the parent shell finds `inferbox` immediately after curl|sh.
+  # Keep uv's default tool bin (~/.local/bin). We publish a stable public
+  # path afterwards so the parent shell does not need a PATH export.
   if [ "$FORCE" = "1" ]; then
-    UV_TOOL_BIN_DIR="$BIN_DIR" uv tool install --force --python ">=3.12" "$spec"
+    uv tool install --force --python ">=3.12" "$spec"
   else
-    UV_TOOL_BIN_DIR="$BIN_DIR" uv tool install --python ">=3.12" "$spec"
+    uv tool install --python ">=3.12" "$spec"
+  fi
+}
+
+resolve_tool_shim() {
+  tool_bin_dir="$(uv tool dir --bin 2>/dev/null || true)"
+  if [ -z "$tool_bin_dir" ]; then
+    tool_bin_dir="$USER_BIN_DIR"
   fi
 
-  [ -x "$INFERBOX_BIN" ] || die "expected executable at ${INFERBOX_BIN}"
+  shim="${tool_bin_dir}/inferbox"
+  if [ ! -x "$shim" ]; then
+    die "uv did not place an executable at ${shim}"
+  fi
+
+  # Prefer the real tool entrypoint when the bin dir entry is a symlink.
+  if command -v readlink >/dev/null 2>&1; then
+    resolved="$(readlink -f "$shim" 2>/dev/null || true)"
+    if [ -n "$resolved" ] && [ -x "$resolved" ]; then
+      shim="$resolved"
+    fi
+  fi
+
+  printf '%s\n' "$shim"
+}
+
+publish_inferbox() {
+  shim="$1"
+
+  if can_write_dir "$SYSTEM_BIN_DIR"; then
+    INFERBOX_BIN="${SYSTEM_BIN_DIR}/inferbox"
+    # Copy a tiny launcher so /usr/local/bin does not depend on PATH and
+    # survives as a stable command for root and normal users.
+    cat >"$INFERBOX_BIN" <<EOF
+#!/usr/bin/env sh
+exec "$(printf '%s' "$shim" | sed 's/'"'"'/'"'"'"'"'"'"'"'"'/g')" "\$@"
+EOF
+    chmod 755 "$INFERBOX_BIN"
+    info "published ${INFERBOX_BIN}"
+  elif can_write_dir "$USER_BIN_DIR"; then
+    INFERBOX_BIN="${USER_BIN_DIR}/inferbox"
+    if [ "$(readlink -f "$INFERBOX_BIN" 2>/dev/null || true)" != "$(readlink -f "$shim" 2>/dev/null || true)" ]; then
+      ln -sfn "$shim" "$INFERBOX_BIN"
+    fi
+    info "published ${INFERBOX_BIN}"
+  else
+    die "cannot write to ${SYSTEM_BIN_DIR} or ${USER_BIN_DIR}"
+  fi
+
+  [ -x "$INFERBOX_BIN" ] || die "failed to publish executable at ${INFERBOX_BIN}"
+}
+
+persist_login_path() {
+  # SSH login shells read .bash_profile/.profile, not .bashrc.
+  for rc in "${HOME}/.bashrc" "${HOME}/.profile" "${HOME}/.bash_profile" "${HOME}/.zshrc"; do
+    if [ "$rc" = "${HOME}/.bashrc" ] || [ "$rc" = "${HOME}/.profile" ] || [ "$rc" = "${HOME}/.bash_profile" ] || [ -f "$rc" ]; then
+      :
+    else
+      continue
+    fi
+
+    if [ ! -f "$rc" ] || ! grep -Fq "$PATH_MARKER" "$rc" 2>/dev/null; then
+      printf '\n%s\n%s\n' "$PATH_MARKER" "$PATH_LINE" >>"$rc"
+      info "added ~/.local/bin to PATH in ${rc}"
+    fi
+  done
+
+  # Make bash login shells load .bashrc (common missing piece on minimal root accounts).
+  bash_profile="${HOME}/.bash_profile"
+  if [ ! -f "$bash_profile" ] || ! grep -Fq "$BASH_PROFILE_MARKER" "$bash_profile" 2>/dev/null; then
+    printf '\n%s\nif [ -f "$HOME/.bashrc" ]; then\n  . "$HOME/.bashrc"\nfi\n' "$BASH_PROFILE_MARKER" >>"$bash_profile"
+    info "ensured login shells source ~/.bashrc via ${bash_profile}"
+  fi
+}
+
+verify_install() {
+  if ! "$INFERBOX_BIN" version >/dev/null 2>&1; then
+    die "published binary failed to run: ${INFERBOX_BIN}"
+  fi
+
+  # Simulate a typical root login PATH (includes /usr/local/bin, may omit ~/.local/bin).
+  found="$(
+    PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+      command -v inferbox 2>/dev/null || true
+  )"
+  if [ -z "$found" ]; then
+    found="$(
+      PATH="${USER_BIN_DIR}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+        command -v inferbox 2>/dev/null || true
+    )"
+  fi
+
+  if [ -z "$found" ]; then
+    die "inferbox is installed at ${INFERBOX_BIN} but not visible on a standard PATH"
+  fi
+
+  info "verified $( "$INFERBOX_BIN" version ) at ${found}"
 }
 
 print_next_steps() {
-  version="$("$INFERBOX_BIN" version 2>/dev/null || echo inferbox)"
-  info "installed ${version}"
-
-  printf '\nNext (same shell is fine):\n'
-  if command -v inferbox >/dev/null 2>&1; then
-    printf '  inferbox doctor\n  inferbox doctor --json\n\n'
-  elif path_has_dir "$BIN_DIR"; then
-    # Installer PATH has it; parent shell may already have /usr/local/bin.
-    printf '  inferbox doctor\n  inferbox doctor --json\n\n'
-  else
-    printf '  %s doctor\n\n' "$INFERBOX_BIN"
-  fi
-
-  if [ "$BIN_DIR" = "$USER_BIN_DIR" ] && ! path_has_dir "$USER_BIN_DIR"; then
-    warn "installed to ~/.local/bin; new login shells will see it via your shell profile"
-  fi
+  printf '\nNext:\n  inferbox doctor\n  inferbox doctor --json\n\n'
 }
 
 main() {
   detect_platform
   need_cmd uname
   install_uv
-  install_inferbox
-  persist_user_path
+  install_inferbox_package
+  shim="$(resolve_tool_shim)"
+  publish_inferbox "$shim"
+  persist_login_path
+  verify_install
   print_next_steps
 }
 
