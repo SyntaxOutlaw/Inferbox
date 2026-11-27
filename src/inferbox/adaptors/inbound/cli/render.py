@@ -52,7 +52,26 @@ def render_doctor(report: DoctorReport, *, as_json: bool) -> None:
         profile.os.architecture or "—",
         profile.os.status.value,
     )
-    table.add_row("CPU", profile.cpu.model or "—", profile.cpu.status.value)
+    table.add_row("CPU", _cpu_summary(profile.cpu), profile.cpu.status.value)
+    if profile.cpu.virtualised:
+        table.add_row(
+            "Hypervisor",
+            profile.cpu.hypervisor or "virtualised",
+            profile.cpu.status.value,
+        )
+        table.add_row(
+            "vCPUs",
+            _vcpu_summary(profile.cpu),
+            profile.cpu.status.value,
+        )
+        table.add_row(
+            "Host CPU",
+            profile.cpu.host_model
+            or "not exposed to guest (use host-passthrough / host-model to reveal)",
+            ProbeStatus.OK.value
+            if profile.cpu.host_model
+            else ProbeStatus.MISSING.value,
+        )
     for gpu in profile.gpus:
         table.add_row("GPU", gpu.model or "—", gpu.status.value)
         table.add_row(
@@ -108,7 +127,44 @@ def _os_summary(os_info: OsInfo) -> str:
 
 
 def _cpu_summary(cpu: CpuInfo) -> str:
-    return cpu.model or cpu.detail or "unknown"
+    if cpu.virtualised:
+        parts: list[str] = []
+        if cpu.host_model:
+            parts.append(cpu.host_model)
+            parts.append(f"via {cpu.hypervisor or 'VM'}")
+        else:
+            parts.append(cpu.model or "virtual CPU")
+        if cpu.cores_logical:
+            parts.append(f"{cpu.cores_logical} vCPUs")
+        if cpu.frequency_mhz:
+            parts.append(_format_mhz(cpu.frequency_mhz))
+        return " · ".join(parts)
+    parts = [cpu.model or cpu.detail or "unknown"]
+    if cpu.cores_logical and cpu.cores_physical:
+        if cpu.cores_logical != cpu.cores_physical:
+            parts.append(f"({cpu.cores_physical}C/{cpu.cores_logical}T)")
+        else:
+            parts.append(f"({cpu.cores_logical} cores)")
+    elif cpu.cores_logical:
+        parts.append(f"({cpu.cores_logical} cores)")
+    if cpu.frequency_mhz:
+        parts.append(_format_mhz(cpu.frequency_mhz))
+    return " ".join(parts)
+
+
+def _vcpu_summary(cpu: CpuInfo) -> str:
+    parts: list[str] = []
+    if cpu.cores_logical:
+        parts.append(str(cpu.cores_logical))
+    if cpu.frequency_mhz:
+        parts.append(_format_mhz(cpu.frequency_mhz))
+    return " · ".join(parts) if parts else "—"
+
+
+def _format_mhz(value: float) -> str:
+    if value >= 1000:
+        return f"{value / 1000:.2f} GHz"
+    return f"{value:.0f} MHz"
 
 
 def _gpu_summary(gpu: GpuInfo) -> str:

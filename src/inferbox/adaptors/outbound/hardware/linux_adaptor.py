@@ -65,31 +65,12 @@ class LinuxHardwareInspector(HardwareInspector):
                 detail=str(err),
             )
 
-        model = _first_match(text, r"^model name\s*:\s*(.+)$")
-        vendor = _first_match(text, r"^vendor_id\s*:\s*(.+)$")
-        physical_ids = set(re.findall(r"^physical id\s*:\s*(\d+)$", text, re.M))
-        core_ids = set(
-            re.findall(
-                r"^physical id\s*:\s*\d+\n(?:.*\n)*?^core id\s*:\s*(\d+)$", text, re.M
-            )
-        )
-        # Fallback physical core count from unique (physical id, core id) pairs.
-        pairs = set(
-            re.findall(
-                r"physical id\s*:\s*(\d+)[\s\S]*?core id\s*:\s*(\d+)",
-                text,
-            )
-        )
-        logical = os.cpu_count()
-        physical = len(pairs) if pairs else (len(core_ids) or len(physical_ids) or None)
-
-        return CpuInfo(
-            status=ProbeStatus.OK if model else ProbeStatus.PARTIAL,
-            model=model,
-            vendor=vendor,
-            cores_physical=physical,
-            cores_logical=logical,
+        return _cpu_info_from_cpuinfo(
+            text,
+            logical_cores=os.cpu_count(),
             architecture=platform.machine() or None,
+            hypervisor=_detect_hypervisor(),
+            frequency_mhz=_cpu_frequency_mhz(text),
         )
 
     def _probe_memory(self) -> MemoryInfo:
@@ -479,6 +460,140 @@ class LinuxHardwareInspector(HardwareInspector):
                 )
             )
         return installs
+
+
+def _cpu_info_from_cpuinfo(
+    text: str,
+    *,
+    logical_cores: int | None,
+    architecture: str | None,
+    hypervisor: str | None,
+    frequency_mhz: float | None,
+) -> CpuInfo:
+    model = _first_match(text, r"^model name\s*:\s*(.+)$")
+    vendor = _first_match(text, r"^vendor_id\s*:\s*(.+)$")
+    pairs = set(
+        re.findall(
+            r"physical id\s*:\s*(\d+)[\s\S]*?core id\s*:\s*(\d+)",
+            text,
+        )
+    )
+    physical_ids = set(re.findall(r"^physical id\s*:\s*(\d+)$", text, re.M))
+    core_ids = set(re.findall(r"^core id\s*:\s*(\d+)$", text, re.M))
+    physical = len(pairs) if pairs else (len(core_ids) or len(physical_ids) or None)
+
+    virtualised = hypervisor is not None or _is_generic_virtual_cpu_model(model)
+    host_model = None
+    detail = None
+    display_model = model
+
+    if virtualised:
+        if model and not _is_generic_virtual_cpu_model(model):
+            # host-passthrough / host-model: guest sees the real CPU name.
+            host_model = model
+            display_model = model
+            detail = f"virtualised guest ({hypervisor or 'vm'}); host CPU exposed"
+        else:
+            display_model = model or "QEMU Virtual CPU"
+            detail = (
+                f"virtualised guest ({hypervisor or 'vm'}); "
+                "host CPU model not exposed to this guest"
+            )
+        # In VMs, "physical" topology is often synthetic; prefer reporting vCPUs.
+        if logical_cores and (physical is None or physical == logical_cores):
+            physical = logical_cores
+
+    return CpuInfo(
+        status=ProbeStatus.OK if display_model else ProbeStatus.PARTIAL,
+        model=display_model,
+        vendor=vendor,
+        cores_physical=physical,
+        cores_logical=logical_cores,
+        frequency_mhz=frequency_mhz,
+        architecture=architecture,
+        virtualised=virtualised,
+        hypervisor=hypervisor,
+        host_model=host_model,
+        detail=detail,
+    )
+
+
+def _is_generic_virtual_cpu_model(model: str | None) -> bool:
+    if not model:
+        return False
+    lower = model.lower()
+    markers = (
+        "qemu virtual cpu",
+        "common kvm processor",
+        "kvm virtual",
+        "virtual cpu",
+        "cpu @ 0.0ghz",  # some blanked/virtual presentations
+    )
+    return any(marker in lower for marker in markers)
+
+
+def _detect_hypervisor() -> str | None:
+    virt = _run_optional(["systemd-detect-virt"])
+    if virt is not None:
+        name = virt.strip().lower()
+        if name and name != "none":
+            return name
+
+    lscpu = _run_optional(["lscpu"])
+    if lscpu:
+        vendor = _first_match(lscpu, r"^Hypervisor vendor:\s*(.+)$")
+        if vendor:
+            return vendor.strip().lower()
+        if re.search(r"^Hypervisor vendor:", lscpu, re.M):
+            return "virtualised"
+
+    dmi_product = _read_text(Path("/sys/devices/virtual/dmi/id/product_name"))
+    dmi_vendor = _read_text(Path("/sys/devices/virtual/dmi/id/sys_vendor"))
+    dmi = f"{dmi_product or ''} {dmi_vendor or ''}".lower()
+    if "kvm" in dmi or "qemu" in dmi:
+        return "kvm" if "kvm" in dmi else "qemu"
+    if "vmware" in dmi:
+        return "vmware"
+    if "virtualbox" in dmi or "vbox" in dmi:
+        return "oracle"
+    if "microsoft corporation" in dmi and "virtual" in dmi:
+        return "microsoft"
+    if "xen" in dmi:
+        return "xen"
+    return None
+
+
+def _cpu_frequency_mhz(cpuinfo_text: str) -> float | None:
+    mhz = _first_match(cpuinfo_text, r"^cpu MHz\s*:\s*([0-9.]+)$")
+    if mhz:
+        try:
+            return float(mhz)
+        except ValueError:
+            pass
+
+    lscpu = _run_optional(["lscpu"])
+    if lscpu:
+        for pattern in (
+            r"^CPU max MHz:\s*([0-9.]+)$",
+            r"^CPU MHz:\s*([0-9.]+)$",
+            r"^CPU\(s\) scaling MHz:\s*([0-9.]+)%$",  # not absolute; skip
+        ):
+            if "scaling" in pattern:
+                continue
+            value = _first_match(lscpu, pattern)
+            if value:
+                try:
+                    return float(value)
+                except ValueError:
+                    continue
+    return None
+
+
+def _read_text(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace").strip() or None
+    except OSError:
+        return None
 
 
 def _read_os_release(path: Path) -> dict[str, str]:

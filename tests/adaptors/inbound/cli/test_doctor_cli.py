@@ -32,6 +32,61 @@ def test_execute_doctor_human_readable(capsys, sample_profile: HardwareProfile) 
     assert "RX 6600 XT" in output
 
 
+def test_execute_doctor_virtual_cpu_shows_host_gap(capsys) -> None:
+    from inferbox.domain.models.hardware import (
+        ComputeRuntime,
+        CpuInfo,
+        GpuInfo,
+        MemoryInfo,
+        OsInfo,
+        ProbeStatus,
+        PythonInstall,
+    )
+
+    profile = HardwareProfile(
+        os=OsInfo(
+            status=ProbeStatus.OK,
+            system="Linux",
+            distribution="Arch Linux",
+            architecture="x86_64",
+        ),
+        cpu=CpuInfo(
+            status=ProbeStatus.OK,
+            model="QEMU Virtual CPU version 2.5+",
+            cores_logical=8,
+            frequency_mhz=2199.998,
+            virtualised=True,
+            hypervisor="kvm",
+            host_model=None,
+            detail="virtualised guest (kvm); host CPU model not exposed to this guest",
+        ),
+        gpus=[
+            GpuInfo(
+                status=ProbeStatus.OK,
+                vendor="nvidia",
+                model="NVIDIA GeForce GTX 1060 6GB",
+                architecture="sm_61",
+            )
+        ],
+        memory=MemoryInfo(status=ProbeStatus.OK, total_bytes=32 * 1024**3),
+        compute_runtimes=[
+            ComputeRuntime(name="cuda", status=ProbeStatus.OK, version="driver 580")
+        ],
+        python_installs=[
+            PythonInstall(
+                status=ProbeStatus.OK,
+                version="3.14.10",
+                executable="/usr/bin/python3",
+            )
+        ],
+    )
+    execute_doctor(as_json=False, inspector=FakeHardwareInspector(profile))
+    output = capsys.readouterr().out
+    assert "8 vCPUs" in output
+    assert "Host CPU" in output
+    assert "host-passthrough" in output
+
+
 def test_cli_help() -> None:
     runner = CliRunner()
     result = runner.invoke(app, ["--help"])

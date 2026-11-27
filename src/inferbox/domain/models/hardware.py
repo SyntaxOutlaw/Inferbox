@@ -28,7 +28,12 @@ class CpuInfo(BaseModel):
     vendor: str | None = None
     cores_physical: int | None = None
     cores_logical: int | None = None
+    frequency_mhz: float | None = None
     architecture: str | None = None
+    virtualised: bool = False
+    hypervisor: str | None = None
+    # Populated only when the hypervisor exposes a real host/passthrough model.
+    host_model: str | None = None
     detail: str | None = None
 
 
