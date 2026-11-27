@@ -12,7 +12,11 @@
   "env": {
     "HSA_OVERRIDE_GFX_VERSION": "10.3.0"
   },
-  "packages": {},
-  "notes": "Confirmed working on Arch Linux with Radeon RX 6600 XT (gfx1032). Confirm the env flag if your working setup differed.",
+  "torch_index_url": "https://download.pytorch.org/whl/rocm6.3",
+  "packages": {
+    "torch": "==2.8.0",
+    "torchaudio": "==2.8.0"
+  },
+  "notes": "Confirmed working on Arch Linux with Radeon RX 6600 XT (gfx1032). PyTorch ROCm 6.3 wheels + HSA_OVERRIDE_GFX_VERSION for gfx1032. Confirm the env flag if your working setup differed.",
   "source": "local"
 }

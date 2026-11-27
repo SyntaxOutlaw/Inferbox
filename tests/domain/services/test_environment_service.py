@@ -189,7 +189,10 @@ def test_create_whisperx_verified_rocm_plan() -> None:
     assert record.verified_configuration_id == "arch-linux-gfx1032-rocm"
     assert record.required_env["HSA_OVERRIDE_GFX_VERSION"] == "10.3.0"
     plan = manager.created_plans[0]
-    assert plan.torch_index_url == "https://download.pytorch.org/whl/rocm6.2"
+    assert plan.torch_index_url == "https://download.pytorch.org/whl/rocm6.3"
+    assert plan.packages["torch"] == "==2.8.0"
+    assert plan.packages["torchaudio"] == "==2.8.0"
+    assert plan.packages["whisperx"] == ">=3.3.0"
 
 
 def test_create_rejects_duplicate_without_force() -> None:

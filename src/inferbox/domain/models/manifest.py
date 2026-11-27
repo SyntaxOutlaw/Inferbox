@@ -53,6 +53,7 @@ class VerifiedConfiguration(BaseModel):
     python: str | None = None
     env: dict[str, str] = Field(default_factory=dict)
     packages: dict[str, str] = Field(default_factory=dict)
+    torch_index_url: str | None = None
     notes: str | None = None
     source: str = "local"
 

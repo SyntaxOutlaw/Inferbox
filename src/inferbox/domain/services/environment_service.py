@@ -22,7 +22,7 @@ from inferbox.ports.manifests import ManifestCatalog, ManifestNotFound
 
 _TORCH_INDEX = {
     "cuda": "https://download.pytorch.org/whl/cu124",
-    "rocm": "https://download.pytorch.org/whl/rocm6.2",
+    "rocm": "https://download.pytorch.org/whl/rocm6.3",
     "cpu": "https://download.pytorch.org/whl/cpu",
 }
 
@@ -105,12 +105,21 @@ def plan_from_compatibility(
 
     recommended = report.recommended
     python_version = _select_python_version(report, manifest)
+    packages = dict(manifest.packages)
+    torch_index_url = _TORCH_INDEX.get(recommended.backend)
     notes = list(recommended.notes)
+
     if recommended.verified_configuration_id:
         for config in manifest.verified_configurations:
-            if config.id == recommended.verified_configuration_id and config.python:
+            if config.id != recommended.verified_configuration_id:
+                continue
+            if config.python:
                 python_version = config.python
-                break
+            if config.packages:
+                packages.update(config.packages)
+            if config.torch_index_url:
+                torch_index_url = config.torch_index_url
+            break
 
     return EnvironmentPlan(
         application_id=manifest.id,
@@ -118,10 +127,10 @@ def plan_from_compatibility(
         backend=recommended.backend,
         confidence=recommended.confidence,
         python_version=python_version,
-        packages=dict(manifest.packages),
+        packages=packages,
         required_env=dict(recommended.required_env),
         verified_configuration_id=recommended.verified_configuration_id,
-        torch_index_url=_TORCH_INDEX.get(recommended.backend),
+        torch_index_url=torch_index_url,
         notes=notes,
     )
 
