@@ -1,0 +1,25 @@
+---
+description: Ports (ABCs) and outbound adaptors
+globs: src/inferbox/ports/**/*.py,src/inferbox/adaptors/outbound/**/*.py
+alwaysApply: false
+---
+
+# Ports and adaptors
+
+Templates: `.cursor/skills/hexagonal/templates.md`.
+
+- Layout: each capability is a package under `ports/<capability>/` with
+  `models.py` and `<capability>.py` (ABC + port errors). Outbound lives at
+  `adaptors/outbound/<capability>/<platform_or_vendor>_adaptor.py` holding
+  `class <Platform><Capability>(<Port>)`, e.g.
+  `LinuxHardwareInspector(HardwareInspector)`.
+- Every external system sits behind a port: an `ABC` with
+  `@abstractmethod`s, typed with domain/port models and stdlib types only
+  (no raw subprocess result types leaking out, no `Any`).
+- Adaptors implement exactly one port and return port/domain models.
+  Host/tool failures become port errors or graceful `None` / partial
+  results — document which on the method.
+- Ports have only the methods a feature calls today.
+- Use `logging.getLogger(__name__)`, never `print` in adaptors/services.
+  Rendering belongs in inbound CLI.
+- File name ends in `_adaptor.py`.

@@ -1,0 +1,45 @@
+---
+description: Layout, import direction and style for Inferbox
+globs: src/inferbox/**/*.py,tests/**/*.py
+alwaysApply: false
+---
+
+# Inferbox architecture
+
+Follow ports and adapters. Full detail in `docs/ARCHITECTURE.md`.
+
+**Before adding a port, adaptor, service or CLI command, read
+`.cursor/skills/hexagonal/SKILL.md`** and copy the matching template in
+`templates.md`.
+
+```
+src/inferbox/
+├── domain/{models,services}/, domain/errors.py
+├── ports/<capability>/{models.py,<capability>.py}
+└── adaptors/
+    ├── inbound/
+    │   ├── dependencies.py
+    │   └── cli/
+    └── outbound/
+        └── <capability>/<platform>_adaptor.py
+```
+
+## Imports (import-linter enforces these)
+
+- `domain/` never imports Typer, Rich, or outbound tooling modules.
+- `ports/` imports only domain models, pydantic and the stdlib.
+- Inbound and outbound don't import each other, except
+  `adaptors.inbound.dependencies`, which builds the adaptors the CLI uses.
+- CLI commands and services see the host only through ports.
+
+## Style
+
+- Keep it plain. No base classes, registries or factories until a second
+  real use needs them. A function beats a class.
+- Build only what the current milestone uses.
+- Sync by default; async only when a feature needs it.
+- Short docstrings only where behaviour isn't obvious.
+- Domain models are plain pydantic `BaseModel`s.
+- Name services `<feature>_service.py`.
+- **Name things for a human reader.** Prefer `vram_bytes` over `vram`,
+  `gpu_architecture` over `arch` when ambiguous.

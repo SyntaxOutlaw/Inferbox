@@ -1,0 +1,101 @@
+[project]
+name = "inferbox"
+version = "0.0.1"
+description = "Hardware-aware environment manager for local AI"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.12.0",
+    "rich>=14.0.0",
+    "typer>=0.19.0",
+]
+
+[project.scripts]
+inferbox = "inferbox.adaptors.inbound.cli.app:main"
+
+[dependency-groups]
+dev = [
+    "import-linter>=2.15",
+    "pytest>=8.0.0",
+    "ruff>=0.14.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E",
+    "F",
+    "I",
+    "UP",
+    "B",
+    "SIM",
+    "RUF",
+]
+ignore = [
+    "E501",
+]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = ["--import-mode=importlib", "--strict-markers"]
+filterwarnings = ["error"]
+
+[tool.importlinter]
+root_package = "inferbox"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Hexagonal layers"
+type = "layers"
+layers = [
+    "inferbox.adaptors.inbound | inferbox.adaptors.outbound",
+    "inferbox.domain.services",
+    "inferbox.ports",
+    "inferbox.domain.models | inferbox.domain.errors",
+]
+ignore_imports = [
+    "inferbox.adaptors.inbound.dependencies -> inferbox.adaptors.outbound.**",
+]
+
+[[tool.importlinter.contracts]]
+name = "Only inbound.dependencies knows outbound"
+type = "independence"
+modules = ["inferbox.adaptors.inbound", "inferbox.adaptors.outbound"]
+ignore_imports = [
+    "inferbox.adaptors.inbound.dependencies -> inferbox.adaptors.outbound.**",
+]
+
+[[tool.importlinter.contracts]]
+name = "Domain is pure"
+type = "forbidden"
+source_modules = ["inferbox.domain"]
+forbidden_modules = [
+    "typer",
+    "rich",
+    "subprocess",
+    "inferbox.adaptors",
+]
+
+[[tool.importlinter.contracts]]
+name = "Ports name no platforms"
+type = "forbidden"
+source_modules = ["inferbox.ports"]
+forbidden_modules = [
+    "typer",
+    "rich",
+    "subprocess",
+    "inferbox.adaptors",
+]
