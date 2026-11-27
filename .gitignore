@@ -16,3 +16,6 @@ htmlcov/
 *.log
 .env
 .DS_Store
+*.mp3
+*.wav
+*.flac
