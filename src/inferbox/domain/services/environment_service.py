@@ -20,10 +20,7 @@ from inferbox.ports.environments import (
 from inferbox.ports.hardware import HardwareInspector
 from inferbox.ports.manifests import ManifestCatalog, ManifestNotFound
 
-_TORCH_INDEX = {
-    # cu126 has torch 2.8 and still includes Pascal (e.g. GTX 1060).
-    "cuda": "https://download.pytorch.org/whl/cu126",
-    "rocm": "https://download.pytorch.org/whl/rocm6.3",
+_FALLBACK_TORCH_INDEX = {
     "cpu": "https://download.pytorch.org/whl/cpu",
 }
 
@@ -107,7 +104,9 @@ def plan_from_compatibility(
     recommended = report.recommended
     python_version = _select_python_version(report, manifest)
     packages = dict(manifest.packages)
-    torch_index_url = _TORCH_INDEX.get(recommended.backend)
+    torch_index_url = recommended.torch_index_url or _FALLBACK_TORCH_INDEX.get(
+        recommended.backend
+    )
     notes = list(recommended.notes)
 
     if recommended.verified_configuration_id:

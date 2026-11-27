@@ -19,6 +19,7 @@ from inferbox.domain.models.manifest import (
     GpuBackendRequirement,
     VerifiedConfiguration,
 )
+from inferbox.domain.services import torch_index_service
 from inferbox.ports.hardware import HardwareInspector
 from inferbox.ports.manifests import ManifestCatalog, ManifestNotFound
 
@@ -66,6 +67,7 @@ def resolve_compatibility(
         _apply_verified_configuration(profile, plan, manifest.verified_configurations)
         for plan in plans
     ]
+    plans = [_attach_torch_index(profile, plan, findings) for plan in plans]
     selectable = [plan for plan in plans if plan.selectable]
     # Prefer a usable GPU backend over CPU, then stronger confidence.
     selectable.sort(
@@ -111,6 +113,14 @@ def resolve_compatibility(
                         "Matched verified configuration "
                         f"'{recommended.verified_configuration_id}'"
                     ),
+                )
+            )
+        if recommended.torch_index_url:
+            findings.append(
+                Finding(
+                    code="torch_index",
+                    severity=FindingSeverity.INFO,
+                    message=f"Torch wheel index: {recommended.torch_index_url}",
                 )
             )
 
@@ -244,12 +254,14 @@ def _evaluate_backend(
         )
 
     if requirement.id == "cpu":
+        cpu_index = torch_index_service.resolve_torch_index("cpu", profile)
         return BackendPlan(
             backend="cpu",
             confidence=requirement.confidence,
             selectable=True,
             reason="CPU execution is available without a GPU",
             notes=notes,
+            torch_index_url=cpu_index.index_url,
         )
 
     gpus = [
@@ -346,18 +358,64 @@ def _apply_verified_configuration(
             rendered = ", ".join(f"{key}={value}" for key, value in config.env.items())
             notes.append(f"Required env: {rendered}")
         notes.append(f"Verified config source: {config.source}")
+        updates: dict = {
+            "confidence": Confidence.VERIFIED,
+            "reason": (
+                f"Matches verified configuration '{config.id}' for {config.backend}"
+            ),
+            "notes": notes,
+            "verified_configuration_id": config.id,
+            "required_env": dict(config.env),
+        }
+        if config.torch_index_url:
+            notes.append(f"Torch index from verified config: {config.torch_index_url}")
+            updates["notes"] = notes
+            updates["torch_index_url"] = config.torch_index_url
+        return plan.model_copy(update=updates)
+    return plan
+
+
+def _attach_torch_index(
+    profile: HardwareProfile,
+    plan: BackendPlan,
+    findings: list[Finding],
+) -> BackendPlan:
+    if not plan.selectable:
+        return plan
+    if plan.torch_index_url:
+        return plan
+
+    resolution = torch_index_service.resolve_torch_index(plan.backend, profile)
+    if resolution.index_url is None:
+        if plan.backend == "cpu":
+            return plan
+        notes = [*plan.notes, resolution.reason]
+        findings.append(
+            Finding(
+                code="torch_index_unavailable",
+                severity=FindingSeverity.WARNING,
+                message=(
+                    f"{plan.backend} backend has no compatible torch index: "
+                    f"{resolution.reason}"
+                ),
+            )
+        )
         return plan.model_copy(
             update={
-                "confidence": Confidence.VERIFIED,
-                "reason": (
-                    f"Matches verified configuration '{config.id}' for {config.backend}"
-                ),
+                "selectable": False,
+                "reason": resolution.reason,
                 "notes": notes,
-                "verified_configuration_id": config.id,
-                "required_env": dict(config.env),
+                "torch_index_url": None,
             }
         )
-    return plan
+
+    notes = [*plan.notes, resolution.reason]
+    return plan.model_copy(
+        update={
+            "torch_index_url": resolution.index_url,
+            "notes": notes,
+        }
+    )
 
 
 def _verified_configuration_matches(

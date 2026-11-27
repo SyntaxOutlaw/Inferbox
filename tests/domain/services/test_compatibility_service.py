@@ -91,6 +91,9 @@ def test_whisperx_on_amd_gfx1032_matches_verified_rocm() -> None:
     assert report.recommended.confidence is Confidence.VERIFIED
     assert report.recommended.verified_configuration_id == "arch-linux-gfx1032-rocm"
     assert report.recommended.required_env["HSA_OVERRIDE_GFX_VERSION"] == "10.3.0"
+    assert report.recommended.torch_index_url == (
+        "https://download.pytorch.org/whl/rocm6.3"
+    )
     assert report.overall_status is OverallStatus.READY
     assert report.matched_verified_configuration_id == "arch-linux-gfx1032-rocm"
 
@@ -119,6 +122,37 @@ def test_whisperx_on_nvidia_cuda_is_ready() -> None:
     assert report.recommended.backend == "cuda"
     assert report.recommended.confidence is Confidence.SUPPORTED
     assert report.overall_status is OverallStatus.READY
+    assert (
+        report.recommended.torch_index_url == "https://download.pytorch.org/whl/cu126"
+    )
+    assert any(finding.code == "torch_index" for finding in report.findings)
+
+
+def test_whisperx_old_nvidia_driver_falls_back_to_cpu() -> None:
+    profile = _base_profile(
+        gpus=[
+            GpuInfo(
+                status=ProbeStatus.OK,
+                vendor="nvidia",
+                model="NVIDIA GeForce GTX 1060 6GB",
+                architecture="sm_61",
+                driver="525.60.11",
+                vram_bytes=6 * 1024**3,
+            )
+        ],
+        compute_runtimes=[
+            ComputeRuntime(
+                name="cuda", status=ProbeStatus.OK, version="driver 525.60.11"
+            )
+        ],
+    )
+    report = compatibility_service.resolve_compatibility(profile, _whisperx_manifest())
+    assert report.recommended is not None
+    assert report.recommended.backend == "cpu"
+    assert report.overall_status is OverallStatus.FALLBACK
+    assert any(finding.code == "torch_index_unavailable" for finding in report.findings)
+    cuda = next(plan for plan in report.alternatives if plan.backend == "cuda")
+    assert cuda.selectable is False
 
 
 def test_whisperx_cpu_only_is_fallback() -> None:

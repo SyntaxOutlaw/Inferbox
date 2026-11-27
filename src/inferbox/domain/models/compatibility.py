@@ -41,6 +41,7 @@ class BackendPlan(BaseModel):
     notes: list[str] = Field(default_factory=list)
     verified_configuration_id: str | None = None
     required_env: dict[str, str] = Field(default_factory=dict)
+    torch_index_url: str | None = None
 
 
 class CompatibilityReport(BaseModel):
