@@ -191,6 +191,7 @@ def test_create_whisperx_verified_rocm_plan() -> None:
     plan = manager.created_plans[0]
     assert plan.torch_index_url == "https://download.pytorch.org/whl/rocm6.3"
     assert plan.packages["torch"] == "==2.8.0"
+    assert plan.packages["torchvision"] == "==0.23.0"
     assert plan.packages["torchaudio"] == "==2.8.0"
     assert plan.packages["whisperx"] == ">=3.3.0"
 
