@@ -221,6 +221,68 @@ def test_run_uses_console_script_and_args() -> None:
     assert applications.get("whisperx") is not None
 
 
+def test_run_applies_verified_default_args_for_rocm() -> None:
+    environments = FakeEnvironmentManager()
+    now = utc_now_iso()
+    environments.seed(
+        EnvironmentRecord(
+            application_id="whisperx",
+            application_name="WhisperX",
+            backend="rocm",
+            confidence=Confidence.VERIFIED,
+            python_version="3.12",
+            path="/tmp/whisperx",
+            python_executable="/tmp/whisperx/bin/python",
+            status=EnvironmentStatus.READY,
+            required_env={"HSA_OVERRIDE_GFX_VERSION": "10.3.0"},
+            packages_installed={},
+            verified_configuration_id="arch-linux-gfx1032-rocm",
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    applications = FakeApplicationManager()
+    application_service.run_application(
+        "whisperx",
+        ["audio.mp3"],
+        catalog=_catalog(),
+        environments=environments,
+        applications=applications,
+    )
+    assert applications.launches[0].args == ["--device", "cpu", "audio.mp3"]
+
+
+def test_run_user_device_flag_overrides_verified_default() -> None:
+    environments = FakeEnvironmentManager()
+    now = utc_now_iso()
+    environments.seed(
+        EnvironmentRecord(
+            application_id="whisperx",
+            application_name="WhisperX",
+            backend="rocm",
+            confidence=Confidence.VERIFIED,
+            python_version="3.12",
+            path="/tmp/whisperx",
+            python_executable="/tmp/whisperx/bin/python",
+            status=EnvironmentStatus.READY,
+            required_env={"HSA_OVERRIDE_GFX_VERSION": "10.3.0"},
+            packages_installed={},
+            verified_configuration_id="arch-linux-gfx1032-rocm",
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    applications = FakeApplicationManager()
+    application_service.run_application(
+        "whisperx",
+        ["audio.mp3", "--device", "cuda"],
+        catalog=_catalog(),
+        environments=environments,
+        applications=applications,
+    )
+    assert applications.launches[0].args == ["audio.mp3", "--device", "cuda"]
+
+
 def test_uninstall_removes_app_and_env() -> None:
     environments = FakeEnvironmentManager()
     environments.seed(_ready_env())

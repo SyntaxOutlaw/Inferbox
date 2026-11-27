@@ -176,11 +176,15 @@ def _launch_request(
             manifest.id,
             f"application '{manifest.id}' has no launch configuration yet",
         )
+    launch_args = _merge_launch_args(
+        _default_args_for(manifest, environment),
+        args,
+    )
     if launch.kind == "module":
         return LaunchRequest(
             application_id=manifest.id,
             executable=environment.python_executable,
-            args=["-m", launch.target, *args],
+            args=["-m", launch.target, *launch_args],
             extra_env=dict(environment.required_env),
             cwd=environment.path,
         )
@@ -189,7 +193,60 @@ def _launch_request(
     return LaunchRequest(
         application_id=manifest.id,
         executable=str(script),
-        args=list(args),
+        args=launch_args,
         extra_env=dict(environment.required_env),
         cwd=environment.path,
     )
+
+
+def _default_args_for(
+    manifest: ApplicationManifest, environment: EnvironmentRecord
+) -> list[str]:
+    if not environment.verified_configuration_id:
+        return []
+    for config in manifest.verified_configurations:
+        if config.id == environment.verified_configuration_id:
+            return list(config.default_args)
+    return []
+
+
+def _merge_launch_args(default_args: list[str], user_args: list[str]) -> list[str]:
+    """Apply verified defaults without overriding flags the user already set."""
+    if not default_args:
+        return list(user_args)
+
+    user_flags = _option_flags(user_args)
+    merged: list[str] = []
+    index = 0
+    while index < len(default_args):
+        token = default_args[index]
+        if token.startswith("-"):
+            flag = token.split("=", 1)[0]
+            takes_value = "=" not in token and _next_is_value(default_args, index)
+            if flag in user_flags:
+                index += 2 if takes_value else 1
+                continue
+            merged.append(token)
+            if takes_value:
+                merged.append(default_args[index + 1])
+                index += 2
+            else:
+                index += 1
+            continue
+        merged.append(token)
+        index += 1
+    return [*merged, *user_args]
+
+
+def _option_flags(args: list[str]) -> set[str]:
+    flags: set[str] = set()
+    for token in args:
+        if token.startswith("-"):
+            flags.add(token.split("=", 1)[0])
+    return flags
+
+
+def _next_is_value(args: list[str], index: int) -> bool:
+    if index + 1 >= len(args):
+        return False
+    return not args[index + 1].startswith("-")

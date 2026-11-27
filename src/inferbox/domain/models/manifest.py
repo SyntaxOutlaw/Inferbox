@@ -54,6 +54,8 @@ class VerifiedConfiguration(BaseModel):
     env: dict[str, str] = Field(default_factory=dict)
     packages: dict[str, str] = Field(default_factory=dict)
     torch_index_url: str | None = None
+    # Prepended on `inferbox run` when the user did not already pass the same flags.
+    default_args: list[str] = Field(default_factory=list)
     notes: str | None = None
     source: str = "local"
 
