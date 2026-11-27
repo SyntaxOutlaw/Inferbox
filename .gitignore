@@ -19,3 +19,7 @@ htmlcov/
 *.mp3
 *.wav
 *.flac
+*.srt
+*.vtt
+*.tsv
+ElevenLabs_*
