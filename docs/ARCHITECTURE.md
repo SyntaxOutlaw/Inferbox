@@ -22,19 +22,22 @@ src/inferbox/
 │   └── errors.py           # Domain errors
 ├── ports/                  # One package per capability
 │   ├── hardware/{models.py,hardware.py}
-│   └── manifests/{models.py,manifests.py}
+│   ├── manifests/{models.py,manifests.py}
+│   └── environments/{models.py,environments.py}
 ├── manifests/applications/<id>/
 │   ├── manifest.json
 │   └── verified_configs/*.json
 └── adaptors/
     ├── inbound/
     │   ├── dependencies.py # The one place inbound builds outbound adaptors
-    │   └── cli/            # Typer commands (doctor, check, later install/run)
+    │   └── cli/            # Typer commands (doctor, check, env, later install/run)
     └── outbound/
         ├── hardware/
         │   └── linux_adaptor.py      # LinuxHardwareInspector(HardwareInspector)
-        └── manifests/
-            └── filesystem_adaptor.py # FilesystemManifestCatalog(ManifestCatalog)
+        ├── manifests/
+        │   └── filesystem_adaptor.py # FilesystemManifestCatalog(ManifestCatalog)
+        └── environments/
+            └── uv_adaptor.py         # UvEnvironmentManager(EnvironmentManager)
 ```
 
 Import rules, checked by import-linter (`make imports`):
@@ -116,7 +119,7 @@ Thin inbound, ports as arguments, no outbound imports in the command module.
 
 | Surface | Role |
 |---|---|
-| CLI (now) | Primary product interface (`inferbox doctor`, later check/install/run) |
+| CLI (now) | Primary product interface (`inferbox doctor` / `check` / `env`, later install/run) |
 | Desktop UI (later) | Calls the same domain services / ports; no install logic of its own |
 | API (maybe later) | Same core; another inbound adaptor |
 
@@ -131,7 +134,7 @@ constructed.
 |---|---|
 | 1 — Hardware discovery | `ports.hardware`, `LinuxHardwareInspector`, `diagnostics_service`, `inferbox doctor` |
 | 2 — Compatibility | `ports.manifests`, WhisperX manifest, `compatibility_service`, `inferbox check` |
-| 3 — Environments | Environment port + uv/venv adaptor, local state (SQLite later) |
+| 3 — Environments | `ports.environments`, `UvEnvironmentManager`, `environment_service`, `inferbox env` |
 | 4 — Applications | Application manager service, install/run/uninstall |
 | 5 — Public release | Packaging, install script, CI, docs |
 

@@ -8,6 +8,7 @@ from inferbox.domain.models.compatibility import (
     FindingSeverity,
     OverallStatus,
 )
+from inferbox.domain.models.environment import EnvironmentRecord
 from inferbox.domain.models.hardware import (
     CpuInfo,
     DoctorReport,
@@ -187,6 +188,72 @@ def render_check(report: CompatibilityReport, *, as_json: bool) -> None:
         for claim, source in report.sources.items():
             console.print(f"  {claim}: {source}")
 
+    console.print()
+
+
+def render_environment_list(records: list[EnvironmentRecord]) -> None:
+    console.print()
+    console.print("[bold]Inferbox Environments[/bold]")
+    console.print()
+    if not records:
+        console.print("No environments provisioned yet.")
+        console.print("Create one with: inferbox env create <app>")
+        console.print()
+        return
+
+    table = Table(show_header=True, header_style="bold", box=None, pad_edge=False)
+    table.add_column("Application")
+    table.add_column("Backend")
+    table.add_column("Python")
+    table.add_column("Status")
+    table.add_column("Path")
+    for record in records:
+        table.add_row(
+            record.application_id,
+            record.backend,
+            record.python_version,
+            record.status.value,
+            record.path,
+        )
+    console.print(table)
+    console.print()
+
+
+def render_environment(record: EnvironmentRecord) -> None:
+    console.print()
+    console.print(f"[bold]Inferbox Environment[/bold] — {record.application_name}")
+    console.print()
+    table = Table(show_header=False, box=None, pad_edge=False)
+    table.add_column("Field")
+    table.add_column("Value")
+    table.add_row("Application", record.application_id)
+    table.add_row("Backend", f"{record.backend} ({record.confidence.value})")
+    table.add_row("Python", record.python_version)
+    table.add_row("Status", record.status.value)
+    table.add_row("Path", record.path)
+    table.add_row("Executable", record.python_executable)
+    if record.verified_configuration_id:
+        table.add_row("Verified config", record.verified_configuration_id)
+    if record.required_env:
+        rendered = " ".join(
+            f"{key}={value}" for key, value in record.required_env.items()
+        )
+        table.add_row("Required env", rendered)
+    table.add_row("Created", record.created_at)
+    table.add_row("Updated", record.updated_at)
+    console.print(table)
+
+    if record.packages_installed:
+        console.print()
+        console.print("[bold]PACKAGES[/bold]")
+        for name, constraint in record.packages_installed.items():
+            console.print(f"  {name}: {constraint}")
+
+    if record.notes:
+        console.print()
+        console.print("[bold]NOTES[/bold]")
+        for note in record.notes:
+            console.print(f"  - {note}")
     console.print()
 
 

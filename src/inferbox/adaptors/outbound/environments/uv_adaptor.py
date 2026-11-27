@@ -1,0 +1,209 @@
+from __future__ import annotations
+
+import json
+import logging
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+from inferbox.domain.models.environment import (
+    EnvironmentPlan,
+    EnvironmentRecord,
+    EnvironmentStatus,
+    utc_now_iso,
+)
+from inferbox.ports.environments import EnvironmentManager, EnvironmentProvisionError
+
+logger = logging.getLogger(__name__)
+
+_DEFAULT_DATA_HOME = Path.home() / ".local" / "share" / "inferbox"
+
+
+class UvEnvironmentManager(EnvironmentManager):
+    """Provision environments with uv and persist metadata as JSON."""
+
+    def __init__(self, data_home: Path | None = None) -> None:
+        self._data_home = data_home or _DEFAULT_DATA_HOME
+        self._envs_dir = self._data_home / "envs"
+        self._state_path = self._data_home / "environments.json"
+        self._data_home.mkdir(parents=True, exist_ok=True)
+        self._envs_dir.mkdir(parents=True, exist_ok=True)
+
+    def list(self) -> list[EnvironmentRecord]:
+        return list(self._load_state().values())
+
+    def get(self, application_id: str) -> EnvironmentRecord | None:
+        return self._load_state().get(application_id)
+
+    def create(self, plan: EnvironmentPlan) -> EnvironmentRecord:
+        if self.get(plan.application_id) is not None:
+            raise EnvironmentProvisionError(
+                f"environment already exists: {plan.application_id}"
+            )
+
+        env_path = self._envs_dir / plan.application_id
+        if env_path.exists():
+            shutil.rmtree(env_path)
+
+        now = utc_now_iso()
+        record = EnvironmentRecord(
+            application_id=plan.application_id,
+            application_name=plan.application_name,
+            backend=plan.backend,
+            confidence=plan.confidence,
+            python_version=plan.python_version,
+            path=str(env_path),
+            python_executable=str(env_path / "bin" / "python"),
+            status=EnvironmentStatus.CREATING,
+            required_env=dict(plan.required_env),
+            packages_installed={},
+            verified_configuration_id=plan.verified_configuration_id,
+            created_at=now,
+            updated_at=now,
+            notes=list(plan.notes),
+        )
+        self._save_record(record)
+
+        try:
+            self._ensure_uv()
+            self._run_uv(["python", "install", plan.python_version])
+            self._run_uv(
+                [
+                    "venv",
+                    "--python",
+                    plan.python_version,
+                    str(env_path),
+                ]
+            )
+            python = env_path / "bin" / "python"
+            if not python.is_file():
+                raise EnvironmentProvisionError(
+                    f"venv python missing after create: {python}"
+                )
+
+            self._install_packages(plan, python)
+            record = record.model_copy(
+                update={
+                    "status": EnvironmentStatus.READY,
+                    "python_executable": str(python),
+                    "packages_installed": dict(plan.packages),
+                    "updated_at": utc_now_iso(),
+                }
+            )
+            self._save_record(record)
+            return record
+        except Exception as err:
+            broken = record.model_copy(
+                update={
+                    "status": EnvironmentStatus.BROKEN,
+                    "updated_at": utc_now_iso(),
+                    "notes": [*record.notes, f"provision failed: {err}"],
+                }
+            )
+            self._save_record(broken)
+            if isinstance(err, EnvironmentProvisionError):
+                raise
+            raise EnvironmentProvisionError(str(err)) from err
+
+    def remove(self, application_id: str) -> None:
+        state = self._load_state()
+        record = state.pop(application_id, None)
+        self._write_state(state)
+        if record is not None:
+            path = Path(record.path)
+            if path.exists():
+                shutil.rmtree(path)
+            return
+        leftover = self._envs_dir / application_id
+        if leftover.exists():
+            shutil.rmtree(leftover)
+
+    def _install_packages(self, plan: EnvironmentPlan, python: Path) -> None:
+        if not plan.packages:
+            return
+
+        # Install torch family first when an index is required, then the rest.
+        torch_packages = {
+            name: constraint
+            for name, constraint in plan.packages.items()
+            if name in {"torch", "torchvision", "torchaudio"}
+        }
+        other_packages = {
+            name: constraint
+            for name, constraint in plan.packages.items()
+            if name not in torch_packages
+        }
+
+        if torch_packages:
+            specs = [
+                f"{name}{constraint}" for name, constraint in torch_packages.items()
+            ]
+            command = ["pip", "install", "--python", str(python), *specs]
+            if plan.torch_index_url:
+                command.extend(["--index-url", plan.torch_index_url])
+            self._run_uv(command)
+
+        if other_packages:
+            specs = [
+                f"{name}{constraint}" for name, constraint in other_packages.items()
+            ]
+            self._run_uv(["pip", "install", "--python", str(python), *specs])
+
+    def _ensure_uv(self) -> None:
+        if shutil.which("uv") is None:
+            raise EnvironmentProvisionError(
+                "uv is not on PATH; install uv to provision environments"
+            )
+
+    def _run_uv(self, args: list[str]) -> str:
+        command = ["uv", *args]
+        logger.info("running: %s", " ".join(command))
+        try:
+            completed = subprocess.run(
+                command,
+                check=False,
+                capture_output=True,
+                text=True,
+                env=os.environ.copy(),
+            )
+        except OSError as err:
+            raise EnvironmentProvisionError(f"failed to run uv: {err}") from err
+        if completed.returncode != 0:
+            detail = (completed.stderr or completed.stdout or "").strip()
+            raise EnvironmentProvisionError(
+                f"uv {' '.join(args)} failed: {detail or completed.returncode}"
+            )
+        return completed.stdout
+
+    def _load_state(self) -> dict[str, EnvironmentRecord]:
+        if not self._state_path.is_file():
+            return {}
+        try:
+            payload = json.loads(self._state_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as err:
+            logger.warning("environment state unreadable: %s", err)
+            return {}
+        records: dict[str, EnvironmentRecord] = {}
+        for item in payload.get("environments", []):
+            record = EnvironmentRecord.model_validate(item)
+            records[record.application_id] = record
+        return records
+
+    def _save_record(self, record: EnvironmentRecord) -> None:
+        state = self._load_state()
+        state[record.application_id] = record
+        self._write_state(state)
+
+    def _write_state(self, state: dict[str, EnvironmentRecord]) -> None:
+        payload = {
+            "environments": [
+                record.model_dump(mode="json")
+                for record in sorted(
+                    state.values(), key=lambda item: item.application_id
+                )
+            ]
+        }
+        self._state_path.write_text(
+            json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+        )

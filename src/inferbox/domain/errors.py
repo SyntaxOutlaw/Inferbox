@@ -12,3 +12,27 @@ class ApplicationNotFound(InferboxError):
     def __init__(self, application_id: str) -> None:
         self.application_id = application_id
         super().__init__(f"application not found: {application_id}")
+
+
+class CompatibilityBlocked(InferboxError):
+    """Raised when compatibility resolution finds no workable plan."""
+
+    def __init__(self, application_id: str, message: str) -> None:
+        self.application_id = application_id
+        super().__init__(message)
+
+
+class EnvironmentExists(InferboxError):
+    def __init__(self, application_id: str) -> None:
+        self.application_id = application_id
+        super().__init__(f"environment already exists: {application_id}")
+
+
+class EnvironmentNotFound(InferboxError):
+    def __init__(self, application_id: str) -> None:
+        self.application_id = application_id
+        super().__init__(f"environment not found: {application_id}")
+
+
+class EnvironmentProvisionError(InferboxError):
+    """Raised when provisioning or repairing an environment fails."""
