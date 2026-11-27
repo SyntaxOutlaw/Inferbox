@@ -1,0 +1,62 @@
+{
+  "id": "fooocus",
+  "name": "Fooocus",
+  "summary": "Offline image generation UI focused on ease of use (Stable Diffusion under the hood).",
+  "runtime": {
+    "type": "python",
+    "versions": ["3.10"]
+  },
+  "requirements": {
+    "os": ["linux"],
+    "architectures": ["x86_64"],
+    "gpu": {
+      "optional": true,
+      "backends": [
+        {
+          "id": "cuda",
+          "confidence": "supported",
+          "vendors": ["nvidia"],
+          "requires_runtime": "cuda",
+          "min_vram_bytes": 4000000000,
+          "notes": "Primary supported path on Linux. Upstream lists 4GB as the NVIDIA minimum for recent RTX cards; GTX 10-series is listed as 8GB preferred and 6GB uncertain."
+        },
+        {
+          "id": "rocm",
+          "confidence": "community",
+          "vendors": ["amd"],
+          "requires_runtime": "rocm",
+          "min_vram_bytes": 8000000000,
+          "notes": "Upstream documents Linux AMD via ROCm as beta / not intensively tested. Typical guidance is about 8GB VRAM."
+        },
+        {
+          "id": "cpu",
+          "confidence": "supported",
+          "vendors": [],
+          "requires_runtime": null,
+          "min_vram_bytes": null,
+          "notes": "Upstream supports CPU-only with roughly 32GB system RAM; expect very slow generation."
+        }
+      ]
+    }
+  },
+  "packages": {
+    "torch": "==2.1.0",
+    "torchvision": "==0.16.0",
+    "gradio": "==3.41.2",
+    "transformers": "==4.42.4",
+    "safetensors": "==0.4.3",
+    "opencv-contrib-python-headless": "==4.10.0.84"
+  },
+  "sources": {
+    "summary": "https://github.com/lllyasviel/Fooocus",
+    "python_versions": "https://github.com/lllyasviel/Fooocus",
+    "packages_torch": "https://github.com/lllyasviel/Fooocus/blob/main/launch.py",
+    "packages_requirements": "https://github.com/lllyasviel/Fooocus/blob/main/requirements_versions.txt",
+    "backend_cuda": "https://github.com/lllyasviel/Fooocus",
+    "backend_rocm": "https://github.com/lllyasviel/Fooocus",
+    "backend_cpu": "https://github.com/lllyasviel/Fooocus",
+    "min_vram_cuda": "https://github.com/lllyasviel/Fooocus",
+    "min_vram_rocm": "https://github.com/lllyasviel/Fooocus",
+    "os_linux_x86_64": "https://github.com/lllyasviel/Fooocus"
+  }
+}

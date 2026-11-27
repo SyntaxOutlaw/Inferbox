@@ -21,6 +21,7 @@ That installs [`uv`](https://github.com/astral-sh/uv) if needed, then installs
 ```bash
 inferbox doctor
 inferbox check whisperx
+inferbox check fooocus
 inferbox check whisperx --json
 ```
 
