@@ -58,6 +58,13 @@ class VerifiedConfiguration(BaseModel):
     source: str = "local"
 
 
+class LaunchSpec(BaseModel):
+    """How to start the application inside its environment."""
+
+    kind: Literal["module", "console_script"]
+    target: str
+
+
 class ApplicationManifest(BaseModel):
     id: str
     name: str
@@ -65,6 +72,7 @@ class ApplicationManifest(BaseModel):
     runtime: RuntimeRequirement
     requirements: ApplicationRequirements
     packages: dict[str, str] = Field(default_factory=dict)
+    launch: LaunchSpec | None = None
     # Claim -> URL, or the literal "guesstimation" when Inferbox invented the value.
     sources: dict[str, str] = Field(default_factory=dict)
     verified_configurations: list[VerifiedConfiguration] = Field(default_factory=list)

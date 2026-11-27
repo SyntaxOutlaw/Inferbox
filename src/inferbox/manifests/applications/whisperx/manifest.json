@@ -47,6 +47,10 @@
     "faster-whisper": ">=1.2.0",
     "pyannote-audio": ">=4.0.0"
   },
+  "launch": {
+    "kind": "console_script",
+    "target": "whisperx"
+  },
   "sources": {
     "summary": "https://github.com/m-bain/whisperX",
     "python_versions": "https://pypi.org/project/whisperx/",

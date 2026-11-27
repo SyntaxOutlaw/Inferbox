@@ -36,3 +36,17 @@ class EnvironmentNotFound(InferboxError):
 
 class EnvironmentProvisionError(InferboxError):
     """Raised when provisioning or repairing an environment fails."""
+
+
+class ApplicationNotInstalled(InferboxError):
+    def __init__(self, application_id: str) -> None:
+        self.application_id = application_id
+        super().__init__(f"application not installed: {application_id}")
+
+
+class ApplicationLaunchError(InferboxError):
+    """Raised when an application cannot be launched."""
+
+    def __init__(self, application_id: str, message: str) -> None:
+        self.application_id = application_id
+        super().__init__(message)

@@ -5,6 +5,7 @@ from typing import Annotated
 import typer
 
 from inferbox import __version__
+from inferbox.adaptors.inbound.cli import apps as apps_command
 from inferbox.adaptors.inbound.cli import check as check_command
 from inferbox.adaptors.inbound.cli import doctor as doctor_command
 from inferbox.adaptors.inbound.cli import env as env_command
@@ -54,6 +55,7 @@ def version_command() -> None:
 doctor_command.register(app)
 check_command.register(app)
 env_command.register(app)
+apps_command.register(app)
 
 
 def main() -> None:

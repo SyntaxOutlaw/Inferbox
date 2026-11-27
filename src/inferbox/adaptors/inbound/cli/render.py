@@ -3,6 +3,7 @@ from __future__ import annotations
 from rich.console import Console
 from rich.table import Table
 
+from inferbox.domain.models.application import ApplicationRecord
 from inferbox.domain.models.compatibility import (
     CompatibilityReport,
     FindingSeverity,
@@ -254,6 +255,57 @@ def render_environment(record: EnvironmentRecord) -> None:
         console.print("[bold]NOTES[/bold]")
         for note in record.notes:
             console.print(f"  - {note}")
+    console.print()
+
+
+def render_application_list(records: list[ApplicationRecord]) -> None:
+    console.print()
+    console.print("[bold]Inferbox Applications[/bold]")
+    console.print()
+    if not records:
+        console.print("No applications installed yet.")
+        console.print("Install one with: inferbox install <app>")
+        console.print()
+        return
+
+    table = Table(show_header=True, header_style="bold", box=None, pad_edge=False)
+    table.add_column("Application")
+    table.add_column("Backend")
+    table.add_column("Status")
+    table.add_column("Environment")
+    for record in records:
+        table.add_row(
+            record.application_id,
+            f"{record.backend} ({record.confidence.value})",
+            record.status.value,
+            record.environment_path,
+        )
+    console.print(table)
+    console.print()
+
+
+def render_application(record: ApplicationRecord) -> None:
+    console.print()
+    console.print(f"[bold]Inferbox Application[/bold] — {record.application_name}")
+    console.print()
+    table = Table(show_header=False, box=None, pad_edge=False)
+    table.add_column("Field")
+    table.add_column("Value")
+    table.add_row("Application", record.application_id)
+    table.add_row("Backend", f"{record.backend} ({record.confidence.value})")
+    table.add_row("Status", record.status.value)
+    table.add_row("Environment", record.environment_path)
+    table.add_row("Executable", record.python_executable)
+    if record.verified_configuration_id:
+        table.add_row("Verified config", record.verified_configuration_id)
+    if record.required_env:
+        rendered = " ".join(
+            f"{key}={value}" for key, value in record.required_env.items()
+        )
+        table.add_row("Required env", rendered)
+    table.add_row("Installed", record.installed_at)
+    table.add_row("Updated", record.updated_at)
+    console.print(table)
     console.print()
 
 
