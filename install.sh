@@ -13,6 +13,10 @@ set -eu
 REPO_HTTPS="https://github.com/SyntaxOutlaw/Inferbox.git"
 REF="${INFERBOX_REF:-master}"
 FORCE="${INFERBOX_FORCE:-0}"
+BIN_DIR="${HOME}/.local/bin"
+INFERBOX_BIN="${BIN_DIR}/inferbox"
+PATH_LINE='export PATH="$HOME/.local/bin:$PATH"'
+PATH_MARKER="# inferbox installer: ensure ~/.local/bin is on PATH"
 
 info() { printf '==> %s\n' "$*"; }
 warn() { printf 'warning: %s\n' "$*" >&2; }
@@ -22,14 +26,46 @@ need_cmd() {
   command -v "$1" >/dev/null 2>&1 || die "missing required command: $1"
 }
 
-ensure_path_hint() {
+path_has_bin_dir() {
   case ":${PATH}:" in
-    *:"$HOME/.local/bin":*) ;;
-    *)
-      warn "add \$HOME/.local/bin to your PATH, then re-open the shell"
-      warn "  echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> ~/.bashrc"
-      ;;
+    *:"${BIN_DIR}":*) return 0 ;;
+    *) return 1 ;;
   esac
+}
+
+ensure_bin_dir_on_path() {
+  # Make binaries usable inside this installer process.
+  if ! path_has_bin_dir; then
+    PATH="${BIN_DIR}:${PATH}"
+    export PATH
+  fi
+}
+
+persist_path() {
+  # curl|sh cannot change the parent shell's PATH. Persist for future logins.
+  updated=0
+  for rc in "${HOME}/.bashrc" "${HOME}/.profile" "${HOME}/.zshrc"; do
+    # Only touch existing files, plus create .bashrc for interactive bash users.
+    if [ "$rc" = "${HOME}/.bashrc" ] || [ -f "$rc" ]; then
+      :
+    else
+      continue
+    fi
+
+    if [ -f "$rc" ] && grep -Fq "$PATH_MARKER" "$rc" 2>/dev/null; then
+      continue
+    fi
+
+    {
+      printf '\n%s\n%s\n' "$PATH_MARKER" "$PATH_LINE"
+    } >>"$rc"
+    info "added ~/.local/bin to PATH in ${rc}"
+    updated=1
+  done
+
+  if [ "$updated" -eq 0 ] && path_has_bin_dir; then
+    return
+  fi
 }
 
 detect_platform() {
@@ -56,13 +92,7 @@ install_uv() {
   need_cmd curl
   info "installing uv"
   curl -LsSf https://astral.sh/uv/install.sh | sh
-
-  # Fresh installs put uv in ~/.local/bin; make it available in this shell.
-  if [ -x "$HOME/.local/bin/uv" ]; then
-    PATH="$HOME/.local/bin:$PATH"
-    export PATH
-  fi
-
+  ensure_bin_dir_on_path
   command -v uv >/dev/null 2>&1 || die "uv installed but not on PATH"
 }
 
@@ -75,22 +105,38 @@ install_inferbox() {
   else
     uv tool install --python ">=3.12" "$spec"
   fi
+
+  [ -x "$INFERBOX_BIN" ] || die "expected executable at ${INFERBOX_BIN}"
+}
+
+print_next_steps() {
+  version="$("$INFERBOX_BIN" version 2>/dev/null || echo inferbox)"
+  info "installed ${version}"
+
+  printf '\n'
+  if command -v inferbox >/dev/null 2>&1; then
+    printf 'Next:\n  inferbox doctor\n  inferbox doctor --json\n\n'
+  else
+    printf 'This shell does not have ~/.local/bin on PATH yet.\n'
+    printf 'Run now:\n\n'
+    printf '  export PATH="$HOME/.local/bin:$PATH"\n'
+    printf '  inferbox doctor\n\n'
+    printf 'Or call it directly:\n\n'
+    printf '  %s doctor\n\n' "$INFERBOX_BIN"
+    printf 'New shells will pick up PATH automatically after the profile update.\n\n'
+  fi
 }
 
 main() {
   detect_platform
   need_cmd uname
+  ensure_bin_dir_on_path
   install_uv
+  ensure_bin_dir_on_path
   install_inferbox
-  ensure_path_hint
-
-  if command -v inferbox >/dev/null 2>&1; then
-    info "installed $(inferbox version 2>/dev/null || echo inferbox)"
-  else
-    info "installed; open a new shell if 'inferbox' is not found yet"
-  fi
-
-  printf '\nNext:\n  inferbox doctor\n  inferbox doctor --json\n\n'
+  persist_path
+  ensure_bin_dir_on_path
+  print_next_steps
 }
 
 main "$@"
