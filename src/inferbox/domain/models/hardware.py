@@ -51,7 +51,7 @@ class MemoryInfo(BaseModel):
 
 
 class ComputeRuntime(BaseModel):
-    name: Literal["rocm", "cuda", "hip", "other"]
+    name: Literal["rocm", "cuda", "hip", "opencl", "level_zero", "other"]
     status: ProbeStatus
     version: str | None = None
     path: str | None = None

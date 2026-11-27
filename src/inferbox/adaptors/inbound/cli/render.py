@@ -78,7 +78,7 @@ def render_doctor(report: DoctorReport, *, as_json: bool) -> None:
         profile.memory.status.value,
     )
     for runtime in profile.compute_runtimes:
-        value = runtime.version or runtime.path or runtime.detail or "—"
+        value = runtime.version or runtime.detail or runtime.path or "—"
         table.add_row(runtime.name.upper(), value, runtime.status.value)
     for py in profile.python_installs:
         value = py.version or py.detail or "—"

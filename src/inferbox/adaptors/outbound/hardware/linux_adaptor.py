@@ -127,6 +127,12 @@ class LinuxHardwareInspector(HardwareInspector):
             ):
                 gpus.append(candidate)
 
+        for candidate in self._gpus_from_clinfo():
+            if not _is_virtual_gpu(candidate) and not _gpu_already_listed(
+                gpus, candidate
+            ):
+                gpus.append(candidate)
+
         for candidate in self._gpus_from_lspci():
             if _is_virtual_gpu(candidate):
                 continue
@@ -138,12 +144,13 @@ class LinuxHardwareInspector(HardwareInspector):
             return [
                 GpuInfo(
                     status=ProbeStatus.MISSING,
-                    detail="No GPU detected via rocminfo, nvidia-smi or lspci",
+                    detail="No GPU detected via rocminfo, nvidia-smi, clinfo or lspci",
                 )
             ]
 
         amd_vram = _vram_from_sysfs()
         amd_driver = _amd_driver_version()
+        intel_driver = _intel_driver_version()
         enriched: list[GpuInfo] = []
         for gpu in gpus:
             updates: dict[str, object] = {}
@@ -152,6 +159,16 @@ class LinuxHardwareInspector(HardwareInspector):
                     updates["vram_bytes"] = amd_vram
                 if gpu.driver is None and amd_driver is not None:
                     updates["driver"] = amd_driver
+            elif gpu.vendor == "intel":
+                if gpu.driver is None and intel_driver is not None:
+                    updates["driver"] = intel_driver
+                if gpu.architecture is None:
+                    device_id = _intel_device_id_from_gpu(gpu)
+                    arch = _intel_architecture_from_device_id(
+                        device_id
+                    ) or _intel_architecture_from_model(gpu.model)
+                    if arch is not None:
+                        updates["architecture"] = arch
             enriched.append(gpu.model_copy(update=updates) if updates else gpu)
         return enriched
 
@@ -194,16 +211,33 @@ class LinuxHardwareInspector(HardwareInspector):
             pci_id = line.split()[0] if line.split() else None
             vendor = _vendor_from_lspci_line(line)
             model = _model_from_lspci_line(line)
+            pci_vendor, pci_device = _pci_ids_from_lspci_line(line)
+            architecture = None
+            if vendor == "intel" and pci_device is not None:
+                architecture = _intel_architecture_from_device_id(pci_device)
             gpus.append(
                 GpuInfo(
                     status=ProbeStatus.OK if model else ProbeStatus.PARTIAL,
                     vendor=vendor,
                     model=model,
+                    architecture=architecture,
                     pci_id=pci_id,
-                    detail="detected via lspci",
+                    detail=(
+                        f"detected via lspci ({pci_vendor}:{pci_device})"
+                        if pci_vendor and pci_device
+                        else "detected via lspci"
+                    ),
                 )
             )
         return gpus
+
+    def _gpus_from_clinfo(self) -> list[GpuInfo]:
+        output = _run_optional(["clinfo"])
+        if output is None or not output.strip():
+            return []
+        # Specialist AMD/NVIDIA tools are preferred; clinfo is for Intel (and
+        # as a last-resort OpenCL view of other vendors only when unmatched).
+        return [gpu for gpu in _parse_clinfo_gpus(output) if gpu.vendor == "intel"]
 
     def _gpus_from_nvidia_smi(self) -> list[GpuInfo]:
         output = _run_optional(
@@ -261,12 +295,20 @@ class LinuxHardwareInspector(HardwareInspector):
         if cuda is not None:
             runtimes.append(cuda)
 
+        opencl = self._probe_opencl()
+        if opencl is not None:
+            runtimes.append(opencl)
+
+        level_zero = self._probe_level_zero()
+        if level_zero is not None:
+            runtimes.append(level_zero)
+
         if not runtimes:
             runtimes.append(
                 ComputeRuntime(
                     name="other",
                     status=ProbeStatus.MISSING,
-                    detail="No ROCm, HIP or CUDA runtime detected",
+                    detail="No ROCm, HIP, CUDA, OpenCL or Level Zero runtime detected",
                 )
             )
         return runtimes
@@ -339,6 +381,69 @@ class LinuxHardwareInspector(HardwareInspector):
             status=ProbeStatus.OK if version else ProbeStatus.PARTIAL,
             version=version,
             path=nvcc or smi,
+        )
+
+    def _probe_opencl(self) -> ComputeRuntime | None:
+        clinfo = shutil.which("clinfo")
+        if clinfo is None:
+            return None
+        output = _run_optional([clinfo])
+        if output is None:
+            return ComputeRuntime(
+                name="opencl",
+                status=ProbeStatus.PARTIAL,
+                path=clinfo,
+                detail="clinfo present but returned no output",
+            )
+        intel_gpus = [
+            gpu for gpu in _parse_clinfo_gpus(output) if gpu.vendor == "intel"
+        ]
+        if not intel_gpus and "Number of platforms" not in output:
+            return None
+        if not intel_gpus:
+            # OpenCL exists but no Intel GPU platform — still useful signal.
+            platforms = _first_match(output, r"Number of platforms\s+(\d+)")
+            if platforms == "0":
+                return None
+            return ComputeRuntime(
+                name="opencl",
+                status=ProbeStatus.OK,
+                path=clinfo,
+                detail="clinfo detected non-Intel OpenCL platform(s)",
+            )
+        driver = intel_gpus[0].driver
+        return ComputeRuntime(
+            name="opencl",
+            status=ProbeStatus.OK,
+            version=driver,
+            path=clinfo,
+            detail=intel_gpus[0].model,
+        )
+
+    def _probe_level_zero(self) -> ComputeRuntime | None:
+        sycl_ls = shutil.which("sycl-ls")
+        if sycl_ls is None:
+            return None
+        output = _run_optional([sycl_ls])
+        if output is None or not output.strip():
+            return ComputeRuntime(
+                name="level_zero",
+                status=ProbeStatus.PARTIAL,
+                path=sycl_ls,
+                detail="sycl-ls present but returned no devices",
+            )
+        if "level_zero" not in output.lower() and "level-zero" not in output.lower():
+            return None
+        device = None
+        for line in output.splitlines():
+            if "level_zero" in line.lower() or "level-zero" in line.lower():
+                device = line.strip()
+                break
+        return ComputeRuntime(
+            name="level_zero",
+            status=ProbeStatus.OK,
+            path=sycl_ls,
+            detail=device,
         )
 
     def _probe_python(self) -> list[PythonInstall]:
@@ -446,6 +551,43 @@ def _vram_from_sysfs() -> int | None:
     return None
 
 
+# Best-effort Intel PCI device-id → architecture family. Incomplete on purpose;
+# unknown ids still report model/VRAM from clinfo/lspci.
+_INTEL_DEVICE_ARCHITECTURES: dict[str, str] = {
+    # Alchemist (DG2 / Xe-HPG) — Arc A-series
+    "56a0": "xe-hpg (dg2)",
+    "56a1": "xe-hpg (dg2)",
+    "56a2": "xe-hpg (dg2)",
+    "56a5": "xe-hpg (dg2)",
+    "56a6": "xe-hpg (dg2)",
+    "56b0": "xe-hpg (dg2)",
+    "56b1": "xe-hpg (dg2)",
+    "5690": "xe-hpg (dg2)",
+    "5691": "xe-hpg (dg2)",
+    "5692": "xe-hpg (dg2)",
+    # Battlemage (Xe2-HPG) — Arc B-series
+    "e20b": "xe2-hpg (bmgl)",
+    "e20c": "xe2-hpg (bmgl)",
+    "e20d": "xe2-hpg (bmgl)",
+    # Meteor Lake / Arrow Lake style iGPU (Xe-LPG)
+    "7d40": "xe-lpg",
+    "7d45": "xe-lpg",
+    "7d55": "xe-lpg",
+    "7d60": "xe-lpg",
+    "7d67": "xe-lpg",
+    "a7a0": "xe-lpg",
+    "a7a1": "xe-lpg",
+    # Tiger Lake / Xe-LP
+    "9a40": "xe-lp",
+    "9a49": "xe-lp",
+    "9a59": "xe-lp",
+    "9a60": "xe-lp",
+    "9a68": "xe-lp",
+    "9a70": "xe-lp",
+    "9a78": "xe-lp",
+}
+
+
 def _amd_driver_version() -> str | None:
     output = _run_optional(["modinfo", "-F", "version", "amdgpu"])
     if output and output.strip():
@@ -473,6 +615,103 @@ def _nvidia_driver_version() -> str | None:
     if output and output.strip():
         return output.strip().splitlines()[0].strip()
     return None
+
+
+def _intel_driver_version() -> str | None:
+    for module_name in ("xe", "i915"):
+        if not Path(f"/sys/module/{module_name}").is_dir():
+            continue
+        output = _run_optional(["modinfo", "-F", "version", module_name])
+        if output and output.strip():
+            return f"{module_name} {output.strip().splitlines()[0].strip()}"
+        return f"{module_name} (kernel {platform.release()})"
+    return None
+
+
+def _pci_ids_from_lspci_line(line: str) -> tuple[str | None, str | None]:
+    match = re.search(r"\[([0-9a-f]{4}):([0-9a-f]{4})\]", line, re.I)
+    if match is None:
+        return None, None
+    return match.group(1).lower(), match.group(2).lower()
+
+
+def _intel_architecture_from_device_id(device_id: str | None) -> str | None:
+    if not device_id:
+        return None
+    normalised = device_id.lower().removeprefix("0x")
+    return _INTEL_DEVICE_ARCHITECTURES.get(normalised)
+
+
+def _intel_architecture_from_model(model: str | None) -> str | None:
+    if not model:
+        return None
+    lower = model.lower()
+    if any(token in lower for token in ("a770", "a750", "a580", "a380", "a310")):
+        return "xe-hpg (dg2)"
+    if any(token in lower for token in ("b580", "b570", "b50")):
+        return "xe2-hpg (bmgl)"
+    return None
+
+
+def _intel_device_id_from_gpu(gpu: GpuInfo) -> str | None:
+    if gpu.model:
+        match = re.search(r"\[0x([0-9a-f]{4})\]", gpu.model, re.I)
+        if match:
+            return match.group(1).lower()
+    if gpu.detail:
+        match = re.search(r"\b8086:([0-9a-f]{4})\b", gpu.detail, re.I)
+        if match:
+            return match.group(1).lower()
+    return None
+
+
+def _parse_clinfo_gpus(text: str) -> list[GpuInfo]:
+    """Parse GPU devices from clinfo output (fixture-friendly)."""
+    gpus: list[GpuInfo] = []
+    blocks = re.split(r"(?=^\s*Device Name\s+)", text, flags=re.M)
+    for block in blocks:
+        name = _first_match(block, r"^\s*Device Name\s+(.+)$")
+        if name is None:
+            continue
+        device_type = _first_match(block, r"^\s*Device Type\s+(.+)$")
+        if device_type and "gpu" not in device_type.lower():
+            continue
+        vendor_id = _first_match(block, r"^\s*Device Vendor ID\s+(.+)$")
+        vendor_name = _first_match(block, r"^\s*Device Vendor\s+(.+)$")
+        driver = _first_match(block, r"^\s*Driver Version\s+(.+)$")
+        memory = _first_match(block, r"^\s*Global memory size\s+(\d+)")
+        vendor = _normalise_gpu_vendor(vendor_name or "")
+        if vendor_id and "8086" in vendor_id.lower():
+            vendor = "intel"
+        if vendor is None:
+            continue
+
+        vram_bytes = int(memory) if memory else None
+        device_id = None
+        id_match = re.search(r"\[0x([0-9a-f]{4})\]", name, re.I)
+        if id_match:
+            device_id = id_match.group(1).lower()
+        elif vendor_id:
+            # Vendor ID line is often "0x8086"; device id may only be in the name.
+            pass
+
+        architecture = (
+            _intel_architecture_from_device_id(device_id) if vendor == "intel" else None
+        )
+        gpus.append(
+            GpuInfo(
+                status=ProbeStatus.OK
+                if vram_bytes is not None
+                else ProbeStatus.PARTIAL,
+                vendor=vendor,
+                model=name.strip(),
+                architecture=architecture,
+                driver=driver.strip() if driver else None,
+                vram_bytes=vram_bytes,
+                detail="detected via clinfo",
+            )
+        )
+    return gpus
 
 
 def _normalise_gpu_vendor(value: str | None) -> str | None:
@@ -568,6 +807,19 @@ def _gpu_already_listed(existing: list[GpuInfo], candidate: GpuInfo) -> bool:
             # "Radeon RX 6600/6600 XT/6600M" from different tools.
             if {"radeon", "6600"} <= left and {"radeon", "6600"} <= right:
                 return True
+            # Intel: "Arc A770" vs "Intel(R) Arc(TM) A770 Graphics"
+            if {"arc", "a770"} <= left and {"arc", "a770"} <= right:
+                return True
+            if {"arc", "a750"} <= left and {"arc", "a750"} <= right:
+                return True
+            if {"arc", "b580"} <= left and {"arc", "b580"} <= right:
+                return True
             if left and right and (left <= right or right <= left):
+                return True
+        # Match Intel lspci + clinfo via PCI device id when names differ.
+        if gpu.vendor == "intel" and candidate.vendor == "intel":
+            left_id = _intel_device_id_from_gpu(gpu)
+            right_id = _intel_device_id_from_gpu(candidate)
+            if left_id and right_id and left_id == right_id:
                 return True
     return False
