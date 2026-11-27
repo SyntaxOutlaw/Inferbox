@@ -62,6 +62,15 @@ class LocalApplicationManager(ApplicationManager):
 
         env = os.environ.copy()
         env.update(request.extra_env)
+        if request.path_prepend:
+            current = env.get("PATH", "")
+            prefix = os.pathsep.join(request.path_prepend)
+            env["PATH"] = f"{prefix}{os.pathsep}{current}" if current else prefix
+            print(
+                f"==> PATH+ {' '.join(request.path_prepend)}",
+                file=sys.stderr,
+                flush=True,
+            )
         try:
             completed = subprocess.run(
                 command,

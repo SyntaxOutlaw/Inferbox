@@ -70,6 +70,16 @@ class LaunchSpec(BaseModel):
     cuda_pre_volta_args: list[str] = Field(default_factory=list)
 
 
+class BundledTool(BaseModel):
+    """A host binary provisioned into the application environment (not the OS)."""
+
+    id: str
+    # How Inferbox installs the binary into the env. Prefer pip-vendored tools.
+    provision: Literal["imageio-ffmpeg"]
+    package: str
+    constraint: str = ""
+
+
 class ApplicationManifest(BaseModel):
     id: str
     name: str
@@ -77,6 +87,7 @@ class ApplicationManifest(BaseModel):
     runtime: RuntimeRequirement
     requirements: ApplicationRequirements
     packages: dict[str, str] = Field(default_factory=dict)
+    tools: list[BundledTool] = Field(default_factory=list)
     launch: LaunchSpec | None = None
     # Claim -> URL, or the literal "guesstimation" when Inferbox invented the value.
     sources: dict[str, str] = Field(default_factory=dict)

@@ -91,6 +91,7 @@ class UvEnvironmentManager(EnvironmentManager):
                 )
 
             self._install_packages(plan, python)
+            self._provision_tools(plan, python, env_path)
             record = record.model_copy(
                 update={
                     "status": EnvironmentStatus.READY,
@@ -161,6 +162,57 @@ class UvEnvironmentManager(EnvironmentManager):
             ]
             self._announce(f"Installing packages: {', '.join(specs)}")
             self._run_uv(["pip", "install", "--python", str(python), *specs])
+
+    def _provision_tools(
+        self, plan: EnvironmentPlan, python: Path, env_path: Path
+    ) -> None:
+        if not plan.tools:
+            return
+        for tool in plan.tools:
+            if tool.provision != "imageio-ffmpeg":
+                raise EnvironmentProvisionError(
+                    f"unsupported tool provision method: {tool.provision}"
+                )
+            spec = f"{tool.package}{tool.constraint}"
+            self._announce(f"Provisioning tool {tool.id} via {spec}")
+            self._run_uv(["pip", "install", "--python", str(python), spec])
+            self._link_imageio_ffmpeg(python, env_path / "bin")
+
+    def _link_imageio_ffmpeg(self, python: Path, bin_dir: Path) -> None:
+        """Expose the vendored ffmpeg binary as env/bin/ffmpeg on PATH."""
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        script = (
+            "import os\n"
+            "from pathlib import Path\n"
+            "import imageio_ffmpeg\n"
+            "src = Path(imageio_ffmpeg.get_ffmpeg_exe())\n"
+            "dst = Path(os.environ['INFERBOX_ENV_BIN']) / 'ffmpeg'\n"
+            "if dst.exists() or dst.is_symlink():\n"
+            "    dst.unlink()\n"
+            "dst.symlink_to(src)\n"
+            "print(dst)\n"
+        )
+        env = os.environ.copy()
+        env["INFERBOX_ENV_BIN"] = str(bin_dir)
+        try:
+            completed = subprocess.run(
+                [str(python), "-c", script],
+                check=False,
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+        except OSError as err:
+            raise EnvironmentProvisionError(
+                f"failed to link ffmpeg into env: {err}"
+            ) from err
+        if completed.returncode != 0:
+            detail = (completed.stderr or completed.stdout or "").strip()
+            raise EnvironmentProvisionError(
+                f"failed to link ffmpeg into env: {detail or completed.returncode}"
+            )
+        linked = (completed.stdout or "").strip() or str(bin_dir / "ffmpeg")
+        self._announce(f"Linked ffmpeg -> {linked}")
 
     def _ensure_uv(self) -> None:
         if shutil.which("uv") is None:

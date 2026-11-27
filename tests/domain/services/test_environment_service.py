@@ -176,6 +176,7 @@ def test_create_whisperx_cuda_plan() -> None:
     plan = manager.created_plans[0]
     assert plan.torch_index_url == "https://download.pytorch.org/whl/cu126"
     assert plan.default_args == ["--compute_type", "int8"]
+    assert any(tool.id == "ffmpeg" for tool in plan.tools)
 
 
 def test_create_whisperx_verified_rocm_plan() -> None:

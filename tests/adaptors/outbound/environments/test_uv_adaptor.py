@@ -100,3 +100,32 @@ def test_announce_prints_progress(tmp_path: Path, capsys) -> None:
     manager = UvEnvironmentManager(data_home=tmp_path)
     manager._announce("Installing Python 3.12")
     assert "==> Installing Python 3.12" in capsys.readouterr().err
+
+
+def test_provision_tools_links_ffmpeg(tmp_path: Path) -> None:
+    class ToolManager(StubUvEnvironmentManager):
+        def _link_imageio_ffmpeg(self, python: Path, bin_dir: Path) -> None:
+            bin_dir.mkdir(parents=True, exist_ok=True)
+            target = bin_dir / "ffmpeg-real"
+            target.write_text("#!/bin/sh\n", encoding="utf-8")
+            link = bin_dir / "ffmpeg"
+            link.symlink_to(target)
+
+    manager = ToolManager(tmp_path)
+    plan = _plan(
+        tools=[
+            {
+                "id": "ffmpeg",
+                "provision": "imageio-ffmpeg",
+                "package": "imageio-ffmpeg",
+                "constraint": ">=0.5.0",
+            }
+        ]
+    )
+    manager.create(plan)
+    ffmpeg = tmp_path / "envs" / "whisperx" / "bin" / "ffmpeg"
+    assert ffmpeg.is_symlink() or ffmpeg.is_file()
+    assert any(
+        cmd[:2] == ["pip", "install"] and any("imageio-ffmpeg" in part for part in cmd)
+        for cmd in manager.commands
+    )

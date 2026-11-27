@@ -183,6 +183,7 @@ def _launch_request(
         _default_args_for(manifest, environment, inspector=inspector),
         args,
     )
+    path_prepend = [str(Path(environment.path) / "bin")]
     # Keep the caller's working directory so relative audio/input paths resolve.
     if launch.kind == "module":
         return LaunchRequest(
@@ -190,6 +191,7 @@ def _launch_request(
             executable=environment.python_executable,
             args=["-m", launch.target, *launch_args],
             extra_env=dict(environment.required_env),
+            path_prepend=path_prepend,
             cwd=None,
         )
 
@@ -199,6 +201,7 @@ def _launch_request(
         executable=str(script),
         args=launch_args,
         extra_env=dict(environment.required_env),
+        path_prepend=path_prepend,
         cwd=None,
     )
 

@@ -35,6 +35,8 @@ class LaunchRequest(BaseModel):
     executable: str
     args: list[str] = Field(default_factory=list)
     extra_env: dict[str, str] = Field(default_factory=dict)
+    # Directories prepended to PATH so env-local tools (e.g. ffmpeg) resolve.
+    path_prepend: list[str] = Field(default_factory=list)
     cwd: str | None = None
 
 

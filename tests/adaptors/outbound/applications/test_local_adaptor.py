@@ -50,7 +50,32 @@ def test_launch_runs_executable(tmp_path: Path) -> None:
             executable=str(script),
             args=["--help"],
             extra_env={"HSA_OVERRIDE_GFX_VERSION": "10.3.0"},
+            path_prepend=[str(tmp_path / "bin")],
             cwd=str(tmp_path),
         )
     )
     assert result.exit_code == 7
+
+
+def test_launch_prepends_path_for_env_tools(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "env" / "bin"
+    bin_dir.mkdir(parents=True)
+    marker = tmp_path / "path.txt"
+    script = bin_dir / "whisperx"
+    script.write_text(
+        '#!/bin/sh\nprintf \'%s\' "$PATH" > "$1"\nexit 0\n',
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+
+    manager = LocalApplicationManager(data_home=tmp_path)
+    result = manager.launch(
+        LaunchRequest(
+            application_id="whisperx",
+            executable=str(script),
+            args=[str(marker)],
+            path_prepend=[str(bin_dir)],
+        )
+    )
+    assert result.exit_code == 0
+    assert marker.read_text(encoding="utf-8").startswith(f"{bin_dir}:")

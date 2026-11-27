@@ -219,6 +219,7 @@ def test_run_uses_console_script_and_args() -> None:
     launch = applications.launches[0]
     assert launch.executable == "/tmp/whisperx/bin/whisperx"
     assert launch.args == ["audio.wav", "--language", "en"]
+    assert launch.path_prepend == ["/tmp/whisperx/bin"]
     assert launch.cwd is None
     assert applications.get("whisperx") is not None
 

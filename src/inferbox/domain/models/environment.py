@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from inferbox.domain.models.compatibility import Confidence
+from inferbox.domain.models.manifest import BundledTool
 
 
 def utc_now_iso() -> str:
@@ -30,6 +31,7 @@ class EnvironmentPlan(BaseModel):
     verified_configuration_id: str | None = None
     torch_index_url: str | None = None
     default_args: list[str] = Field(default_factory=list)
+    tools: list[BundledTool] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
 
 

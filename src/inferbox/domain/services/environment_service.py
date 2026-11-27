@@ -132,6 +132,7 @@ def plan_from_compatibility(
         verified_configuration_id=recommended.verified_configuration_id,
         torch_index_url=torch_index_url,
         default_args=list(recommended.default_args),
+        tools=list(manifest.tools),
         notes=notes,
     )
 
